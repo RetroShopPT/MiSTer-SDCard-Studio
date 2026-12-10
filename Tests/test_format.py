@@ -56,7 +56,7 @@ class FormatChecks(unittest.TestCase):
             elif args[1:]==('mountDisk','disk7'): self.mounted=True
             elif args[1:]==('partitionDisk','disk7','MBR','ExFAT','MISTER_SD','R'):
                 self.assertFalse(self.mounted)
-                self.assertEqual(self.device.getvalue(),bytes(len(self.data)))
+                self.assertEqual(self.device.getvalue(),self.data if self.request.get('eraseMode')=='quick' else bytes(len(self.data)))
                 self.mounted=True
             elif args[1:]==('list','-plist','disk7'):
                 return plistlib.dumps(dict(AllDisks=self.devices))
@@ -90,7 +90,7 @@ class FormatChecks(unittest.TestCase):
         stack.callback(self.studio.close)
 
     @contextlib.contextmanager
-    def authorize(self,items,notify,abort,purpose):
+    def authorize(self,items,notify,abort,purpose,options):
         self.assertEqual(items,[(self.card,self.cid)])
         self.assertEqual(purpose,'format')
         if self.swap: self.select.side_effect=ValueError('changed')
@@ -98,6 +98,7 @@ class FormatChecks(unittest.TestCase):
         for s in (a,b): s.settimeout(3)
         def run():
             t._streaming.purpose='format'
+            t._streaming.options=options
             t._streaming.ack=True
             with b,b.makefile('rb') as wire:
                 try: t._helper_run(b,wire,t.token(self.card),'disk7')
@@ -119,6 +120,34 @@ class FormatChecks(unittest.TestCase):
         self.assertEqual(self.events[-1][0],expected,self.events)
         for banned in self.banned: banned.assert_not_called()
         if expected!='done': self.assertNotIn(('eject','disk7'),self.calls)
+
+    def test_quick_off_checks_geometry_and_ejects(self):
+        self.request.update(eraseMode='quick',verification='off')
+        self.submit('done')
+        self.assertEqual([a[0] for a in self.calls],['unmountDisk','partitionDisk','list','list','eject'])
+        self.assertIn('Sem verificação',self.events[-1][1]['detail'])
+
+    def test_quick_refuses_bad_layout_even_when_off(self):
+        self.request.update(eraseMode='quick',verification='off')
+        self.devices.append('disk7s2')
+        self.submit('error')
+
+    def test_quick_data_checks_volume_after_automount(self):
+        @contextlib.contextmanager
+        def remount(card,mode):
+            yield self.device
+            self.mounted=True
+        self.raw.side_effect=remount
+        self.request.update(eraseMode='quick',verification='data')
+        self.submit('done')
+        self.assertEqual([a[0] for a in self.calls],
+                         ['unmountDisk','unmountDisk','partitionDisk','list','verifyVolume','list','eject'])
+
+    def test_full_data_skips_zero_readback(self):
+        self.request.update(verification='data')
+        self.submit('done')
+        self.assertNotIn('A conferir a formatação',[kw['phase'] for _,kw in self.events])
+        self.assertIn(('verifyVolume','disk7s1'),self.calls)
 
     def test_complete(self):
         self.submit('done')

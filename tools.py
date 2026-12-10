@@ -657,12 +657,48 @@ def _raw_device(card,mode):
         f.close()
         raise
 
+# Estas escolhas são capturadas por pedido. Não consultar preferências globais
+# nem aceitar uma alteração pelo canal depois do pedido de autorização.
+_DEFAULT_OPTIONS=('full','full')
+_OPTION_KEYS={'eraseMode','verification'}
+
+def _write_options(packet):
+    erase,verification=packet.get('eraseMode','full'),packet.get('verification','full')
+    require(erase in ('full','quick') and verification in ('full','data','off'),
+            'Opções de gravação inválidas.')
+    return erase,verification
+
+def _current_options():
+    job=vars(_streaming).get('job')
+    return job.options if isinstance(job,Unit) else vars(_streaming).get('options',_DEFAULT_OPTIONS)
+
+def _probe_command(options):
+    return ({'task':'probe'} if options==_DEFAULT_OPTIONS else
+            {'task':'probe','eraseMode':options[0],'verification':options[1]})
+
+def _clear_old_gpt(device,size,length,confirm):
+    # Não tocar na zona que será substituída pela imagem. Fora dela, só
+    # invalidar cabeçalhos GPT antigos que poderiam reativar o esquema anterior.
+    require(size>=length and size%512==0,'Tamanho de cartão inválido.')
+    for offset in sorted({512,size-512}):
+        if offset<length or offset>=size: continue
+        confirm()
+        device.seek(offset)
+        block=device.read(512)
+        require(len(block)==512,'Leitura incompleta no setor '+str(offset//512)+'.')
+        if block[:8]==b'EFI PART':
+            confirm()
+            device.seek(offset)
+            require(device.write(bytes(8)+block[8:])==512,'Falha ao limpar a assinatura da partição anterior.')
+
 def _helper_run(sock,stream,identity,disk):
     # O processo autorizado só trabalha com o cartão desmontado. Nunca acede à origem.
     purpose=vars(_streaming).get('purpose','mister')
     require(purpose in ('mister','image','format'),'Modo inválido.')
     msg=_receive(stream)
-    require(msg=={'task':'probe'},'Operação inicial inválida.')
+    options=_current_options()
+    erase,verification=options
+    require(msg==_probe_command(options),'Operação inicial inválida.')
     card=physical(disk)[0]
     require(token(card)==identity,'O leitor ou o cartão mudou.')
     confirm=lambda:_ensure_dismounted(card)
@@ -684,14 +720,30 @@ def _helper_run(sock,stream,identity,disk):
             image=stream.read(515141)
             require(len(image)==515141 and hashlib.sha256(image).hexdigest()==_ms_boot_sha,'Arranque inválido.')
         def send_progress(phase,fraction,detail):
+            if verification!='full':
+                fraction=.12+(fraction-.12)*(.36/.23)
             if purpose=='format':
                 fraction=.12+(fraction-.12)*(.80/.36)
             _send(sock,phase=phase,fraction=fraction,detail=detail)
             if getattr(_streaming,'ack',False):
                 require(_receive(stream)=={'task':'continue'},'Formatação interrompida.')
-        _surface_pass(device,card['size'],False,send_progress,confirm)
-        launch('/bin/sync')
-        _surface_pass(device,card['size'],True,send_progress,confirm)
+        if erase=='quick':
+            confirm()
+            send_progress('Formatação rápida',.12,'O espaço não utilizado pode conservar dados antigos.')
+            confirm()
+            if is_raw:
+                # O mesmo descritor fica aberto entre o teste e a gravação.
+                _send(sock,ok='surface')
+                receipt=flash_receiver(sock,stream,card,length,digest,opened=device)
+        else:
+            _surface_pass(device,card['size'],False,send_progress,confirm)
+            launch('/bin/sync')
+            if verification=='full':
+                _surface_pass(device,card['size'],True,send_progress,confirm)
+            confirm()
+    if is_raw and erase=='quick':
+        _send(sock,**receipt)
+        return
     _send(sock,ok='surface')
     if purpose=='format':
         # A autorização termina aqui. Não é aceite qualquer pedido de instalação.
@@ -739,21 +791,10 @@ def _access_helper(sock, stream, identity, disk):
     _send(sock,ok='access')
 
 
-def _batch_prompt(items,purpose='mister'):
+def _batch_prompt(items,purpose='mister',options=_DEFAULT_OPTIONS):
     require(purpose in ('mister','image','backup','access','format'),'Modo inválido.')
     targets = ' · '.join(card['disk'] + ' (' + csize(card['size']) + ')' for card, cid in items)
-    prompt = ('MiSTer SDCard Studio · ' + ('1 cartão' if len(items) == 1 else str(len(items)) + ' cartões') +
-              '\n' + targets + '\nAutoriza a formatação completa e a instalação do arranque. Todos os dados serão apagados.')
-    if purpose=='image':
-        prompt='MiSTer SDCard Studio · Imagem de disco\n'+targets+'\nTodos os dados serão apagados. A imagem inclui a tabela de partições.'
     language=getattr(_streaming,'language','pt')
-    headings={
-        'en':('Disk image','MiSTer backup','Full format. All data on the listed cards will be erased.'),
-        'es':('Imagen de disco','Copia MiSTer','Formateo completo. Se borrarán todos los datos de las tarjetas indicadas.'),
-        'fr':('Image disque','Sauvegarde MiSTer','Formatage complet. Toutes les données des cartes indiquées seront effacées.')}
-    if language in headings:
-        words=headings[language]
-        prompt='MiSTer SDCard Studio · '+words[0 if purpose=='image' else 1]+'\n'+targets+'\n'+words[2]
     if purpose=='backup':
         require(len(items)==1 and items[0][0].get('readOnly') is True,'Pedido de autorização inválido.')
         notices={
@@ -764,12 +805,6 @@ def _batch_prompt(items,purpose='mister'):
         prompt='MiSTer SDCard Studio · '+targets+'\n'+notices.get(language,notices['en'])
     if purpose=='format':
         require(len(items)==1 and not items[0][0].get('readOnly'),'Pedido de autorização inválido.')
-        notices={
-            'pt':'Formatação completa. Apagar todos os dados e criar um volume exFAT vazio (MISTER_SD), sem instalar a MiSTer.',
-            'en':'Full format. Erase all data and create an empty exFAT volume (MISTER_SD) without installing MiSTer.',
-            'es':'Formateo completo. Borrar todos los datos y crear un volumen exFAT vacío (MISTER_SD) sin instalar MiSTer.',
-            'fr':'Formatage complet. Effacer toutes les données et créer un volume exFAT vide (MISTER_SD) sans installer MiSTer.'}
-        prompt='MiSTer SDCard Studio · '+targets+'\n'+notices.get(language,notices['en'])
     if purpose=='access':
         require(len(items)==1 and not items[0][0].get('readOnly'),'Pedido de autorização inválido.')
         notices={
@@ -778,6 +813,25 @@ def _batch_prompt(items,purpose='mister'):
             'es':'Comprobar el acceso al primer sector. Solo lectura, sin desmontar ni escribir.',
             'fr':'Tester l’accès au premier secteur. Lecture seule, sans démontage ni écriture.'}
         prompt='MiSTer SDCard Studio · '+targets+'\n'+notices.get(language,notices['en'])
+    if purpose not in ('access','backup'):
+        erase,verification=options
+        warnings={
+            'pt':('Formatação rápida. Os dados serão apagados, mas podem restar dados nos setores livres.',
+                  'Formatação completa. Todos os dados serão apagados.', 'Apagar o cartão e criar apenas MISTER_SD (exFAT).',
+                  'Gravar imagem de disco.', 'Instalar a MiSTer.', 'Verificar zeros e destino.', 'Verificar o destino.', 'Sem verificação do destino.'),
+            'en':('Quick format. Data will be erased, but unused sectors may retain data.',
+                  'Full format. All data will be erased.', 'Erase the card and create only MISTER_SD (exFAT).',
+                  'Write disk image.', 'Install MiSTer.', 'Verify zeros and target.', 'Verify target.', 'No target verification.'),
+            'es':('Formato rápido. Se borrarán los datos, pero los sectores libres pueden conservar información.',
+                  'Formato completo. Se borrarán todos los datos.', 'Borrar la tarjeta y crear solo MISTER_SD (exFAT).',
+                  'Grabar imagen de disco.', 'Instalar MiSTer.', 'Verificar ceros y destino.', 'Verificar destino.', 'Sin verificación del destino.'),
+            'fr':('Formatage rapide. Les données seront effacées, mais des données peuvent subsister dans les secteurs libres.',
+                  'Formatage complet. Toutes les données seront effacées.', 'Effacer la carte et créer uniquement MISTER_SD (exFAT).',
+                  'Écrire l’image disque.', 'Installer MiSTer.', 'Vérifier les zéros et la destination.', 'Vérifier la destination.', 'Sans vérification de la destination.')}
+        words=warnings.get(language,warnings['en'])
+        intent=words[{'format':2,'image':3,'mister':4}[purpose]]
+        check=words[7 if verification=='off' else 5 if options==_DEFAULT_OPTIONS else 6]
+        prompt='MiSTer SDCard Studio · '+intent+'\n'+targets+'\n'+words[0 if erase=='quick' else 1]+' '+check
     return prompt
 
 
@@ -837,9 +891,10 @@ def _open_card_fd(card,writable):
     return _authopen_fd(disk,writable,external)
 
 
-def _local_member(sock,disk,identity,purpose,external):
+def _local_member(sock,disk,identity,purpose,external,options=_DEFAULT_OPTIONS):
     # Um canal anónimo por cartão, sem socket no sistema de ficheiros nem servidor privilegiado.
     _streaming.purpose=purpose
+    _streaming.options=options
     _streaming.ack=True
     _streaming.grant=(disk,identity,purpose,external)
     try:
@@ -862,17 +917,18 @@ def _local_member(sock,disk,identity,purpose,external):
         _streaming.grant=None
         _streaming.ack=False
         _streaming.purpose=None
+        _streaming.options=_DEFAULT_OPTIONS
 
 
 @contextlib.contextmanager
-def authorize_batch(items,notify,abort,purpose='mister'):
+def authorize_batch(items,notify,abort,purpose='mister',options=_DEFAULT_OPTIONS):
     import secrets
     items=list(items)
     jobs=[[card['disk'],token(card),secrets.token_hex(24)] for card,cid in items]
     _batch_validate(jobs)
     disks=[job[0] for job in jobs]
     _authorization_rights(disks,purpose)
-    prompt=_batch_prompt(items,purpose)
+    prompt=_batch_prompt(items,purpose,options)
     select_device=select_backup if purpose=='backup' else select
     def verify():
         for card,cid in items:
@@ -893,7 +949,7 @@ def authorize_batch(items,notify,abort,purpose='mister'):
                     try:
                         peer.settimeout(21600)
                         sessions[disk]=(peer,stack.enter_context(peer.makefile('rb')))
-                        worker=threading.Thread(target=_local_member,args=(local,disk,identity,purpose,external),daemon=True)
+                        worker=threading.Thread(target=_local_member,args=(local,disk,identity,purpose,external,options),daemon=True)
                         worker.start()
                         threads.append(worker)
                     except BaseException:
@@ -925,12 +981,15 @@ def _prepare_surface(card,cid,session,command,boot=None):
     selected=select(disk,cid)
     if command=={'task':'format'}:
         require(selected[0]==card,'O dispositivo mudou.')
-    report('A confirmar o acesso',.11,'A testar o leitor antes da formatação completa.')
+    options=_current_options()
+    quick=options[0]=='quick'
+    report('A confirmar o acesso',.11,'A testar o leitor antes da formatação rápida.' if quick else
+           'A testar o leitor antes da formatação completa.')
     checkpoint()
     launch(DU,'unmountDisk',disk)
     try:
         _ensure_dismounted(card)
-        _send(peer,task='probe')
+        _send(peer,**_probe_command(options))
         require(_receive(stream)=={'ok':'probe'},'Não foi possível confirmar o acesso ao cartão.')
         _ensure_dismounted(card)
         checkpoint()
@@ -940,7 +999,8 @@ def _prepare_surface(card,cid,session,command,boot=None):
             same(card)
             launch(DU,'mountDisk',disk)
         raise
-    if getattr(_streaming,'job',None): _streaming.job.touched=True
+    if getattr(_streaming,'job',None) and (not quick or command['task']=='image'):
+        _streaming.job.touched=True
     _send(peer,**command)
     if boot is not None:
         peer.sendall(boot)
@@ -956,7 +1016,24 @@ def _prepare_surface(card,cid,session,command,boot=None):
         checkpoint()
         if getattr(_streaming,'ack',False): _send(peer,task='continue')
     checkpoint()
+    if quick and command['task']!='image':
+        same(card)
+    else:
+        _ensure_dismounted(card)
+
+def _before_partition(card,cid):
+    checkpoint()
+    if _current_options()[0]=='quick':
+        # A tabela original continua intacta até ao partitionDisk. O macOS
+        # pode voltar a montá-la ao libertar o descritor usado no teste.
+        same(card)
+        if _mounted(card['disk']):
+            require(select(card['disk'],cid)[0]==card,'O dispositivo mudou.')
+            checkpoint()
+            launch(DU,'unmountDisk',card['disk'])
     _ensure_dismounted(card)
+    checkpoint()
+    if getattr(_streaming,'job',None): _streaming.job.touched=True
 
 def _protect_format_source(source,volumes):
     # Esta seleção serve apenas de proteção local. Nunca é enviada ao auxiliar.
@@ -1002,16 +1079,20 @@ def _format_card(card,cid,session):
     _prepare_surface(card,cid,session,{'task':'format'})
     report('A criar o volume exFAT',.93,'MISTER_SD · exFAT')
     with _table_lock:
-        checkpoint()
-        _ensure_dismounted(card)
-        checkpoint()
+        _before_partition(card,cid)
         launch(DU,'partitionDisk',disk,'MBR','ExFAT','MISTER_SD','R')
     checkpoint()
     volume=_formatted_volume(card)
-    report('A verificar o volume exFAT',.96,'MISTER_SD · exFAT')
-    checkpoint()
-    same(card)
-    launch(DU,'verifyVolume',disk+'s1')
+    verify=_current_options()[1]!='off'
+    if verify:
+        report('A verificar o volume exFAT',.96,'MISTER_SD · exFAT')
+        checkpoint()
+        same(card)
+        launch(DU,'verifyVolume',disk+'s1')
+    else:
+        report('A sincronizar',.96,'Sem verificação do destino.')
+        checkpoint()
+        launch('/bin/sync')
     checkpoint()
     require(_formatted_volume(card)==volume,'O dispositivo mudou.')
     report('A ejetar o cartão',.995,'MISTER_SD · exFAT')
@@ -1019,7 +1100,8 @@ def _format_card(card,cid,session):
     checkpoint()
     launch(DU,'eject',disk)
     emit('done',phase='Cartão formatado e ejetado',fraction=1,bytes=0,
-         detail='MISTER_SD · exFAT · Sem instalação MiSTer. · Já podes retirar o cartão.')
+         detail='MISTER_SD · exFAT · Sem instalação MiSTer. · '+
+                ('' if verify else 'Sem verificação do destino. · ')+'Já podes retirar o cartão.')
 
 
 def install_boot(card,cid,image,session,raw=None):
@@ -1036,18 +1118,21 @@ def install_boot(card,cid,image,session,raw=None):
         report('A gravar a imagem',.51,'A manter as partições e o arranque originais.')
         flash_sender(peer,stream,path,length,digest)
         checkpoint()
-        report('A ejetar o cartão',.995,'Imagem confirmada por releitura · SHA-256 '+digest)
+        verify=_current_options()[1]!='off'
+        report('A ejetar o cartão',.995,'Imagem confirmada por releitura · SHA-256 '+digest
+               if verify else 'Sem verificação do destino.')
         # Ao fechar a imagem verificada, o macOS pode reconhecer e montar o volume.
         # O eject normal pede ao sistema para o desmontar. Nunca forçar.
         same(card)
         launch(DU,'eject',disk)
-        emit('done',phase='Imagem verificada e ejetada',fraction=1,bytes=length,
-             detail=csize(length)+' · SHA-256 '+digest+' · Já podes retirar o cartão.')
+        emit('done',phase='Imagem verificada e ejetada' if verify else 'Imagem gravada e cartão ejetado',
+             fraction=1,bytes=length,detail=csize(length)+' · '+
+             ('SHA-256 '+digest if verify else 'Sem verificação do destino.')+' · Já podes retirar o cartão.')
         return None
-    report('A criar partições',.49,'Formatação completa confirmada por releitura. A preparar o exFAT.')
+    report('A criar partições',.49,'Formatação completa confirmada por releitura. A preparar o exFAT.'
+           if _current_options()==_DEFAULT_OPTIONS else 'A preparar o exFAT.')
     with _table_lock:
-        checkpoint()
-        _ensure_dismounted(card)
+        _before_partition(card,cid)
         launch(DU,'partitionDisk',disk,'MBR','ExFAT','MiSTer_Data','R','ExFAT','UBOOT','8MiB')
     same(card)
     p,q=partition(card,'s1'),partition(card,'s2')
@@ -1131,7 +1216,7 @@ def transfer(source,dest,manifest,dirs,total,verify,guard):
     start=last=time.monotonic()
     done=0
     stage='A verificar o cartão' if verify else 'A copiar a MiSTer'
-    low,scale=(.79,.185) if verify else (.51,.27)
+    low,scale=(.79,.185) if verify else (.51,.465 if _current_options()[1]=='off' else .27)
     checkpoint()
     origin=contextlib.nullcontext() if verify else anchor(source,lambda:None)
     with origin as src,anchor(dest,guard) as dst:
@@ -1189,17 +1274,20 @@ def install(card,uuid,root,manifest,dirs,total):
     path,guard=target()
     transfer(root,path,manifest,dirs,total,False,guard)
     checkpoint()
-    report('A sincronizar',.78,'A desmontar e voltar a montar para confirmar o conteúdo.')
+    verify=_current_options()[1]!='off'
+    report('A sincronizar',.78 if verify else .975,'A desmontar e voltar a montar para confirmar o conteúdo.'
+           if verify else 'Sem verificação do destino.')
     launch('/bin/sync')
     guard()
     checkpoint()
-    launch(DU,'unmount',disk+'s1')
-    same(card)
-    launch(DU,'mount',disk+'s1')
-    # O macOS pode mudar o sufixo em /Volumes/MiSTer_Data após a remontagem.
-    path,guard=target()
-    transfer(root,path,manifest,dirs,total,True,guard)
-    checkpoint()
+    if verify:
+        launch(DU,'unmount',disk+'s1')
+        same(card)
+        launch(DU,'mount',disk+'s1')
+        # O macOS pode mudar o sufixo em /Volumes/MiSTer_Data após a remontagem.
+        path,guard=target()
+        transfer(root,path,manifest,dirs,total,True,guard)
+        checkpoint()
     def cleanup_report(stage,fraction,detail):
         if fraction==0: report(stage,.98,detail)
     protected=set(manifest).union(dirs)
@@ -1207,11 +1295,14 @@ def install(card,uuid,root,manifest,dirs,total):
     report('Limpeza concluída',.99,number(removed)+' ficheiros de metadados removidos.')
     if removed: launch('/bin/sync')
     checkpoint()
-    report('A ejetar o cartão',.995,'Todos os ficheiros passaram na verificação SHA-256.')
+    report('A ejetar o cartão',.995,'Todos os ficheiros passaram na verificação SHA-256.'
+           if verify else 'Sem verificação do destino.')
     guard()
     checkpoint()
     launch(DU,'eject',disk)
-    emit('done',phase='Cartão preparado e ejetado',fraction=1,bytes=total,detail=number(len(manifest))+' ficheiros verificados · '+csize(total)+' · '+number(removed)+' metadados removidos. Já podes retirar o cartão.')
+    summary=' ficheiros verificados · ' if verify else ' ficheiros copiados · Sem verificação do destino. · '
+    emit('done',phase='Cartão preparado e ejetado',fraction=1,bytes=total,
+         detail=number(len(manifest))+summary+csize(total)+' · '+number(removed)+' metadados removidos. Já podes retirar o cartão.')
 
 
 def perform(op,disk,cid,source,approved=None):
@@ -1365,7 +1456,8 @@ class Origin:
                 raise
 
 class Unit:
-    def __init__(self, batch, payload):
+    def __init__(self, batch, payload, options=_DEFAULT_OPTIONS):
+        self.options=options
         self.key=batch
         self.disk=payload['disk']
         self.cid=payload['cid']
@@ -1449,7 +1541,10 @@ class Studio:
         require(isinstance(key,str) and re.fullmatch(r'[A-Za-z0-9-]{1,64}',key),'Pedido inválido.')
         require(isinstance(items,list) and 1<=len(items)<=8 and (not write or p.get('approved')=='APAGAR'),
                 'É preciso confirmar entre um e oito cartões.')
-        units=[Unit(key,row) for row in items]
+        require(not write or set(p) <= {'job','op','items','format','approved','source','language'}|_OPTION_KEYS,'Pedido inválido.')
+        require(write or not _OPTION_KEYS.intersection(p),'Opções de gravação inválidas.')
+        options=_write_options(p)
+        units=[Unit(key,row,options) for row in items]
         language=p.get('language','pt')
         require(language in ('pt','en','es','fr'),'Idioma inválido.')
         kind=p.get('format','mister')
@@ -1479,6 +1574,8 @@ class Studio:
         required = {'op','job','reader','items','language'}
         if write:
             required.update(('approved','receipt'))
+            required.update(_OPTION_KEYS.intersection(p))
+        options=_write_options(p)
         require(set(p) == required and isinstance(p['job'],str)
                 and re.fullmatch(r'[A-Za-z0-9-]{1,64}',p['job']) and p['language'] in ('pt','en','es','fr')
                 and isinstance(p['items'],list) and len(p['items']) == 1,'Pedido inválido.')
@@ -1502,7 +1599,7 @@ class Studio:
             self.origin.clear()
             self.source = None
             self.variant = 'clone'
-            unit = Unit(p['job'],target)
+            unit = Unit(p['job'],target,options)
             self.running[unit.disk] = unit
             self.pool.submit(self.run_clone,unit,ids,ticket if write else None,p['language'])
 
@@ -1579,7 +1676,7 @@ class Studio:
                 def prompt_progress(phase,frac,detail):
                     checkpoint()
                     report(phase,.10,detail)
-                with self.prompt, authorize_batch([(dst,unit.cid)],prompt_progress,unit.stop.is_set) as sessions:
+                with self.prompt, authorize_batch([(dst,unit.cid)],prompt_progress,unit.stop.is_set,options=unit.options) as sessions:
                     pair_check()
                     # Durante o diálogo podem ter sido adicionados, retirados ou alterados ficheiros.
                     current = {}
@@ -1602,7 +1699,7 @@ class Studio:
 
 
     def start_format(self,p):
-        require(set(p)-{'protectSource'}=={'op','job','items','language','approved'} and p['op']=='fullFormat'
+        require(set(p)-{'protectSource'}-_OPTION_KEYS=={'op','job','items','language','approved'} and p['op']=='fullFormat'
                 and p['approved']=='APAGAR' and isinstance(p['job'],str)
                 and re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',p['job'])
                 and p['language'] in ('pt','en','es','fr')
@@ -1616,7 +1713,7 @@ class Studio:
             value=p['protectSource']
             require(isinstance(value,str) and '\x00' not in value and Path(value).is_absolute(),'Origem inválida.')
             source=Path(value)
-        unit=Unit(p['job'],row)
+        unit=Unit(p['job'],row,_write_options(p))
         with self.lock:
             require(not self.running,'Há cartões em preparação.')
             self.clone_ticket=None
@@ -1636,7 +1733,7 @@ class Studio:
                 card,_,volumes=select(unit.disk,unit.cid)
                 _protect_format_source(source,volumes)
                 checkpoint()
-                with self.prompt, authorize_batch([(card,unit.cid)],report,unit.stop.is_set,purpose='format') as sessions:
+                with self.prompt, authorize_batch([(card,unit.cid)],report,unit.stop.is_set,purpose='format',options=unit.options) as sessions:
                     checkpoint()
                     current,_,volumes=select(unit.disk,unit.cid)
                     require(current==card,'O dispositivo mudou.')
@@ -1795,6 +1892,7 @@ class Studio:
                     # Só os pedidos de autorização são serializados. Passagens e cópias são independentes.
                     with self.prompt:
                         mode={'purpose':'image'} if raw else {}
+                        mode['options']=units[0].options
                         sessions=helpers.enter_context(authorize_batch(
                             [(j.card,j.cid) for j in eligible], notify, lambda:not active(),**mode))
                 if raw:
@@ -1869,6 +1967,7 @@ class Studio:
 
     def handle(self,p):
         op=p.get('op')
+        require(op in ('write','clone','fullFormat') or not _OPTION_KEYS.intersection(p),'Opções de gravação inválidas.')
         if op=='list': self.scan()
         elif op=='listBackup': self.scan(backup=True)
         elif op=='listClone': self.scan(clone=True)
@@ -2127,7 +2226,7 @@ def _flash_bounds(length, digest, capacity):
 def _flash_meter(length, reading):
     start = last = time.monotonic()
     phase = 'A verificar a imagem' if reading else 'A gravar a imagem'
-    low, span = (.79, .185) if reading else (.51, .27)
+    low, span = (.79, .185) if reading else (.51, .465 if _current_options()[1]=='off' else .27)
 
     def update(done):
         nonlocal last
@@ -2193,6 +2292,11 @@ def flash_sender(peer, stream, path, length, digest):
                 offset += count
         checkpoint()
         _send(peer, task='sync')
+        if _current_options()[1]=='off':
+            require(_receive(stream)=={'ok':'written','length':length,'sha256':digest},
+                    'Sincronização interrompida.')
+            checkpoint()
+            return
         offset = 0
         while offset < length:
             require(_receive(stream) == {'read': offset}, 'Posição de verificação inesperada.')
@@ -2213,12 +2317,14 @@ def flash_sender(peer, stream, path, length, digest):
         raise
 
 
-def flash_receiver(sock, stream, card, length, digest):
-    """Só escreve no cartão autorizado e exige releitura integral da zona gravada."""
+def flash_receiver(sock, stream, card, length, digest, *, opened=None):
+    """O SHA-256 dos dados recebidos é obrigatório, mesmo sem releitura do destino."""
     _flash_bounds(length, digest, card['size'])
     _ensure_dismounted(card)
-    with _raw_device(card,'r+b') as device:
-        for reading in (False, True):
+    erase,verification=_current_options()
+    verify=verification!='off'
+    with (contextlib.nullcontext(opened) if opened is not None else _raw_device(card,'r+b')) as device:
+        for reading in ((False, True) if verify else (False,)):
             offset = 0
             checksum = hashlib.sha256()
             device.seek(0)
@@ -2244,6 +2350,10 @@ def flash_receiver(sock, stream, card, length, digest):
                     require(checksum.hexdigest() == digest,
                             'O SHA-256 do cartão difere da imagem.' if reading else 'O SHA-256 da transmissão diverge.')
                 if not reading:
+                    if offset==0 and erase=='quick':
+                        _clear_old_gpt(device,card['size'],length,lambda:_ensure_dismounted(card))
+                        device.seek(0)
+                        _ensure_dismounted(card)
                     require(device.write(block) == count, 'Escrita incompleta no setor ' + str(offset // 512) + '.')
                 offset += count
             _ensure_dismounted(card)
@@ -2252,7 +2362,9 @@ def flash_receiver(sock, stream, card, length, digest):
                 require(_receive(stream) == {'task': 'sync'}, 'Sincronização interrompida.')
                 launch('/bin/sync')
             _ensure_dismounted(card)
-    _send(sock, ok='flash', length=length, sha256=digest)
+    receipt=dict(ok='flash' if verify else 'written', length=length, sha256=digest)
+    if opened is not None: return receipt
+    _send(sock,**receipt)
 
 
 

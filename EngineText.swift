@@ -1,5 +1,14 @@
 // Mensagens do motor de preparação. A ordem de cada tradução é EN, ES e FR.
 let engineText: [String: [String]] = [
+    "Opções de gravação inválidas.": ["Invalid write options.", "Opciones de escritura no válidas.", "Options d’écriture non valides."],
+    "A testar o leitor antes da formatação rápida.": ["Testing the reader before QFormat.", "Probando el lector antes de QFormat.", "Test du lecteur avant QFormat."],
+    "Formatação rápida": ["Quick format", "Formato rápido", "Formatage rapide"],
+    "O espaço não utilizado pode conservar dados antigos.": ["Unused space may retain old data.", "El espacio sin usar puede conservar datos anteriores.", "L’espace inutilisé peut conserver d’anciennes données."],
+    "A preparar o exFAT.": ["Preparing exFAT.", "Preparando exFAT.", "Préparation d’exFAT."],
+    "Sem verificação do destino.": ["Destination verification skipped.", "Se ha omitido la verificación del destino.", "Vérification de la destination ignorée."],
+    "Imagem gravada e cartão ejetado": ["Image written and card ejected", "Imagen grabada y tarjeta expulsada", "Image écrite et carte éjectée"],
+    " ficheiros copiados": [" files copied", " archivos copiados", " fichiers copiés"],
+    "Falha ao limpar a assinatura da partição anterior.": ["Could not clear the old partition signature.", "No se pudo borrar la firma de la partición anterior.", "Impossible d’effacer la signature de la partition précédente."],
     "A criar o volume exFAT": ["Creating exFAT volume", "Creando el volumen exFAT", "Création du volume exFAT"],
     "A verificar o volume exFAT": ["Verifying exFAT volume", "Verificando el volumen exFAT", "Vérification du volume exFAT"],
     "Cartão formatado e ejetado": ["Card formatted and ejected", "Tarjeta formateada y expulsada", "Carte formatée et éjectée"],

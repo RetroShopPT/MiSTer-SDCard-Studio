@@ -38,7 +38,7 @@ class MultiImage(TestCase):
                 try: t._helper_run(s,stream,t.token(c),c['disk'])
                 except Exception as exc: t._send(s,error=str(exc))
         @contextlib.contextmanager
-        def auth(items,notify,abort,purpose):
+        def auth(items,notify,abort,purpose,options):
             calls.append(purpose)
             self.assertEqual(purpose,'image')
             with ThreadPoolExecutor(4) as pool,contextlib.ExitStack() as stack:

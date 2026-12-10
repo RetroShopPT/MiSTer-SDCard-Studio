@@ -6,6 +6,23 @@ import CryptoKit
 final class StudioModel: NSObject, ObservableObject {
     @Published var source = MasterLocation.suggested()
     @Published var format: OriginKind = .mister
+    // Start every session with full checks. Snapshot both choices in every approval and active lane.
+    @Published private var selectedVerification: VerifyMode = .full
+    @Published private var selectedEraseMode: EraseMode = .quick
+    var verification: VerifyMode {
+        get { mode == .backup ? .full : selectedVerification }
+        set {
+            guard !busy, mode != .backup, !downloading, !refreshing else { return }
+            selectedVerification = newValue
+        }
+    }
+    var eraseMode: EraseMode {
+        get { selectedEraseMode }
+        set {
+            guard !busy, mode != .backup, !downloading, !refreshing else { return }
+            selectedEraseMode = newValue
+        }
+    }
     @Published var downloading = false
     @Published var compressBackup = true
     @Published var backupURL: URL?
@@ -102,7 +119,7 @@ final class StudioModel: NSObject, ObservableObject {
     var cloneSelection: Approval? {
         guard cloneReady, let src = cloneSource, let dst = cloneTarget, let lane = cloneLane else { return nil }
         return Approval(cards:[dst],source:URL(fileURLWithPath:"/dev/"+src.disk),mode:.clone,
-                        format:.mister,cloneSource:src,cloneReceipt:lane.receipt)
+                        format:.mister,cloneSource:src,cloneReceipt:lane.receipt,eraseMode:eraseMode,verification:verification)
     }
     func analyseClone() { beginClone(approval:nil) }
 
@@ -118,15 +135,20 @@ final class StudioModel: NSObject, ObservableObject {
             guard approval.mode == .clone, stillCurrent(approval) else { return }
             packet["approved"] = "APAGAR"
             packet["receipt"] = approval.cloneReceipt
+            packet["eraseMode"] = approval.eraseMode.rawValue
+            packet["verification"] = approval.verification.rawValue
         } else { cloneReview = "" }
         guard send(packet) else { return }
         var lane = Lane(card:dst,batch:key,write:writing,start:Date(),state:"working")
         lane.cloneSource = src
+        lane.eraseMode = approval?.eraseMode ?? eraseMode
+        lane.verification = approval?.verification ?? verification
         lane.phase = "A identificar os dois cartões"
         lane.detail = "Acesso ao cartão de origem só para leitura."
         error = ""
         lanes = [dst.id:lane]
         append(L("Clonar")+" · "+src.label+" ("+src.disk+") → "+dst.label+" ("+dst.disk+")",for:dst)
+        if writing { append(lane.optionSummary,for:dst) }
         syncActivity()
     }
 
@@ -146,7 +168,7 @@ final class StudioModel: NSObject, ObservableObject {
     }
     var primary: Lane? {
         if let item = lanes[singleID] { return item }
-        if let card = cards.first(where: {$0.id == singleID}) { return Lane(card:card) }
+        if let card = cards.first(where: {$0.id == singleID}) { return Lane(card:card,eraseMode:eraseMode,verification:verification) }
         return nil
     }
     var visible: [Lane] {
@@ -155,7 +177,7 @@ final class StudioModel: NSObject, ObservableObject {
             (l.write && !cards.contains { $0.disk == l.card.disk } && !running.contains { $0.card.disk == l.card.disk })
         })
         for c in cards where !rows.contains(where: { $0.id == c.id || $0.card.disk == c.disk }) {
-            rows.append(Lane(card:c))
+            rows.append(Lane(card:c,eraseMode:eraseMode,verification:verification))
         }
         return rows.sorted { $0.card.disk.localizedStandardCompare($1.card.disk) == .orderedAscending }
     }
@@ -304,16 +326,17 @@ final class StudioModel: NSObject, ObservableObject {
     }
     var selection: Approval? {
         guard canStart, let url = source else { return nil }
-        return Approval(cards:chosen,source:url,mode:mode,format:format)
+        return Approval(cards:chosen,source:url,mode:mode,format:format,eraseMode:eraseMode,verification:verification)
     }
     func stillCurrent(_ plan: Approval) -> Bool {
+        guard verification == plan.verification, eraseMode == plan.eraseMode else { return false }
         if plan.mode == .clone {
             guard let current = cloneSelection else { return false }
             return current.cloneReceipt == plan.cloneReceipt && current.cloneSource?.id == plan.cloneSource?.id &&
                 current.cloneSource?.disk == plan.cloneSource?.disk && current.cards.map(\.id) == plan.cards.map(\.id) &&
                 current.cards.map(\.disk) == plan.cards.map(\.disk)
         }
-        return canStart && format == plan.format && mode == plan.mode && chosen.map(\.id) == plan.cards.map(\.id) && source == plan.source
+        return canStart && format == plan.format && mode == plan.mode && chosen.map(\.id) == plan.cards.map(\.id) && chosen.map(\.disk) == plan.cards.map(\.disk) && source == plan.source
     }
     static func deviceAccessDenied(_ detail: String) -> Bool {
         detail.range(of:#"^\[Errno (?:1|13)\] [^\n]+: '/dev/r?disk[0-9]+'$"#,options:.regularExpression) != nil
@@ -325,10 +348,11 @@ final class StudioModel: NSObject, ObservableObject {
     var canTestAccess: Bool { singleTargetAvailable }
     var fullFormatPlan: FullFormatPlan? {
         guard singleTargetAvailable, let target = chosen.first else { return nil }
-        return FullFormatPlan(target:target,protectedSource:source)
+        return FullFormatPlan(target:target,protectedSource:source,eraseMode:eraseMode,verification:verification)
     }
     func stillCurrent(_ plan: FullFormatPlan) -> Bool {
-        guard singleTargetAvailable, source == plan.protectedSource, let current = chosen.first else { return false }
+        guard singleTargetAvailable, source == plan.protectedSource, verification == plan.verification,
+              eraseMode == plan.eraseMode, let current = chosen.first else { return false }
         let target = plan.target
         return current.id == target.id && current.disk == target.disk && current.reader == target.reader &&
             current.label == target.label && current.capacity == target.capacity && current.bus == target.bus
@@ -339,10 +363,14 @@ final class StudioModel: NSObject, ObservableObject {
         let key = plan.id.uuidString
         var request: [String:Any] = ["op":"fullFormat","job":key,"language":StudioLanguage.code,
                                      "approved":"APAGAR","items":[["disk":target.disk,"cid":target.id]]]
+        request["eraseMode"] = plan.eraseMode.rawValue
+        request["verification"] = plan.verification.rawValue
         if let origin = plan.protectedSource { request["protectSource"] = origin.path }
         guard send(request) else { return }
         var lane = Lane(card:target,batch:key,write:true,start:Date(),state:"working")
         lane.fullFormat = true
+        lane.eraseMode = plan.eraseMode
+        lane.verification = plan.verification
         cached = false
         lane.phase = "A confirmar o destino"
         lane.detail = "A identificar o leitor e o cartão."
@@ -351,7 +379,7 @@ final class StudioModel: NSObject, ObservableObject {
         filter = ""
         lanes[target.id] = lane
         cards.removeAll { $0.id == target.id }
-        append(L("Formatação completa")+" · "+target.label+" · "+target.capacity+" → MISTER_SD · exFAT",for:target)
+        append(lane.optionSummary+" · "+target.label+" · "+target.capacity+" → MISTER_SD · exFAT",for:target)
         syncActivity()
     }
     func testAccess() {
@@ -384,17 +412,24 @@ final class StudioModel: NSObject, ObservableObject {
         let key = plan.id.uuidString
         let payload = plan.cards.map { ["cid":$0.id, "disk":$0.disk, "receipt":write ? (lanes[$0.id]?.receipt ?? "") : ""] }
         var packet: [String:Any] = ["job":key,"language":StudioLanguage.code,"format":plan.format.rawValue,"source":plan.source.path,"op":write ? "write":"validate","items":payload]
-        if write { packet["approved"] = "APAGAR" }
+        if write {
+            packet["approved"] = "APAGAR"
+            packet["eraseMode"] = plan.eraseMode.rawValue
+            packet["verification"] = plan.verification.rawValue
+        }
         guard send(packet) else { return }
         error = ""
         for card in plan.cards {
             var l = Lane(card:card,batch:key,write:write,start:Date(),state:"working")
             l.raw = plan.format != .mister
+            l.eraseMode = plan.eraseMode
+            l.verification = plan.verification
             l.phase = write ? "A confirmar o destino" : "A verificar a origem"
             l.detail = "A identificar o leitor e o cartão."
             lanes[card.id] = l
             if write { checked.remove(card.id) }
             append(l.phase+" · "+card.label+" · "+card.capacity,for:card)
+            if write { append(l.optionSummary,for:card) }
         }
         cards.removeAll { card in plan.cards.contains { $0.id == card.id } }
         filter = ""
@@ -641,7 +676,7 @@ final class StudioModel: NSObject, ObservableObject {
             let origin: String
             if let reader = l.cloneSource { origin = L("Clonar")+" · "+reader.label+" · "+reader.disk }
             else { origin = format == .fusion ? masterName : (l.raw ? L("Imagem")+" · " : "MiSTer · ")+masterName }
-            history.record(card:l.card,source:origin,result:result,bytes:bytes,started:l.start ?? Date(),message:l.detail)
+            history.record(card:l.card,source:origin,result:result,bytes:l.verification == .off ? 0 : bytes,started:l.start ?? Date(),message:l.detail+" · "+l.optionSummary)
         } else if !l.write && l.cloneSource == nil && !cards.contains(where:{$0.disk==l.card.disk}) && result == "verified" {
             cards.append(l.card)
             if mode == .multi { checked.insert(l.id) }

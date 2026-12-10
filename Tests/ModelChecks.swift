@@ -165,8 +165,12 @@ struct ModelChecks {
         }
         StudioLanguage.overrideForTests = nil
         let isolated=StudioModel()
+        isolated.switchMode(.single)
+        check(isolated.eraseMode == .quick && isolated.verification == .full,"QFormat and full verification on launch")
+        isolated.verification = .off
         isolated.updateCards([a])
         isolated.switchMode(.backup)
+        check(isolated.verification == .full,"Always verify backups")
         check(isolated.cards.isEmpty && isolated.selection == nil && !isolated.canStart,"A target cannot become a backup source implicitly")
         isolated.updateCards([b])
         check(isolated.chosen == [b] && !isolated.canBackup,"No backup without engine")

@@ -5,13 +5,29 @@ rows=[dict(id='falso'+str(n),disk='fake'+str(n),label='SD de teste',capacity='12
            bus='virtual',reader='Simulador',used='1 MB',detail='Apenas simulação') for n in range(4)]
 for line in sys.stdin:
     p=json.loads(line)
+    # The write options belong only to an explicitly approved request.
+    if p['op'] in ('write','fullFormat','clone'):
+        assert p['approved']=='APAGAR'
+        actual=(p.pop('eraseMode'),p.pop('verification'))
+        expected=('full','data') if p['op']=='fullFormat' else ('quick','data')
+        if p['op']=='write':
+            if p['format']=='image':
+                assert p['source'].endswith('/MiSTer.img.gz') and len(p['items'])==1
+                assert p['items'][0]['disk']=='fake3'
+                expected=('quick','off')
+            else:
+                assert p['format']=='mister' and len(p['items'])==4
+                expected=('quick','full')
+        assert actual==expected,(p['op'],actual,expected)
+    else:
+        assert not {'eraseMode','verification','approved'}.intersection(p)
     if p['op']=='list':
         reply('cards',cards=rows)
     elif p['op']=='fullFormat':
         assert p.pop('protectSource')=='/dummy/disc.img'
         assert set(p)=={'op','job','language','approved','items'} and p['language']=='en'
         assert p['items']==[dict(disk='fake0',cid='falso0')] and p['approved']=='APAGAR'
-        reply('progress',job=p['job'],cid='falso0',fraction=.63,phase='A conferir a formatação')
+        reply('progress',job=p['job'],cid='falso0',fraction=.96,phase='A verificar o volume exFAT')
         reply('done',job=p['job'],cid='falso0',fraction=1,phase='Cartão formatado e ejetado',
               detail='MISTER_SD · exFAT · Sem instalação MiSTer. · Já podes retirar o cartão.',bytes=0)
     elif p['op']=='testAccess':
@@ -52,5 +68,9 @@ for line in sys.stdin:
                 reply('verified',job=p['job'],cid=j['cid'],fraction=1,phase='Teste de origem',detail='OK',receipt='fake')
             else:
                 assert p.get('approved')=='APAGAR' and j.get('receipt')=='fake'
+                if actual==('quick','off'):
+                    reply('done',job=p['job'],cid=j['cid'],fraction=1,phase='Imagem gravada e ejetada',
+                          detail='No readback',bytes=125829120)
+                    continue
                 good=j['disk']!='fake1'
                 reply('done' if good else 'error',job=p['job'],cid=j['cid'],fraction=1,phase='Simulação',detail='OK' if good else 'Falha simulada',bytes=8807035218 if good else 0)

@@ -71,7 +71,7 @@ class CloneFlow(unittest.TestCase):
         stack.callback(self.service.close)
 
     @contextlib.contextmanager
-    def authorize(self, items, notify, abort, purpose='mister'):
+    def authorize(self, items, notify, abort, purpose='mister', options=t._DEFAULT_OPTIONS):
         self.assertEqual(list(items), [(self.dst, self.target['cid'])])
         self.assertFalse(abort())
         self.on_auth()
@@ -156,6 +156,13 @@ class CloneFlow(unittest.TestCase):
             self.assertEqual((self.root / key).read_bytes(), data)
         for forbidden in self.forbidden:
             forbidden.assert_not_called()
+
+    def test_clone_propagates_options_to_authorization(self):
+        receipt = self.analyse()
+        self.submit(self.request('clone', approved='APAGAR', receipt=receipt, eraseMode='quick',
+                                 verification='off'), 'done')
+        self.assertEqual(self.auth.call_args.kwargs['options'], ('quick','off'))
+        self.install_boot.assert_called_once()
 
     def test_approval_and_receipt_are_both_required(self):
         self.analyse()

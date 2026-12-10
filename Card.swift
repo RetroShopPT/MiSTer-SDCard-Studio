@@ -3,6 +3,7 @@ import Foundation
 struct SDCard: Codable, Hashable, Identifiable {
     let id, disk, label, capacity, bus, reader, used, detail: String
     var bytes: Int64? = nil
+    var displayLabel: String { label == "Sem nome" ? L("Sem nome") : label }
 }
 
 struct StudioEvent: Decodable {
@@ -46,6 +47,13 @@ enum OriginKind: String, CaseIterable, Identifiable {
     var name: String { self == .fusion ? "Mr. Fusion" : self == .image ? L("Imagem de disco") : L("Cópia MiSTer") }
 }
 
+enum VerifyMode: String, CaseIterable, Hashable {
+    case full, data, off
+}
+enum EraseMode: String, CaseIterable, Hashable {
+    case quick, full
+}
+
 struct Approval: Identifiable {
     let id = UUID()
     let cards: [SDCard]
@@ -54,12 +62,16 @@ struct Approval: Identifiable {
     let format: OriginKind
     var cloneSource: SDCard? = nil
     var cloneReceipt = ""
+    var eraseMode: EraseMode = .quick
+    var verification: VerifyMode = .full
 }
 
 struct FullFormatPlan: Identifiable {
     let id = UUID()
     let target: SDCard
     let protectedSource: URL?
+    var eraseMode: EraseMode = .quick
+    var verification: VerifyMode = .full
 }
 
 struct Lane: Identifiable {
@@ -90,6 +102,11 @@ struct Lane: Identifiable {
     var backup = false
     var accessTest = false
     var fullFormat = false
+    var eraseMode: EraseMode = .quick
+    var verification: VerifyMode = .full
+    var optionSummary: String {
+        eraseMode.name+" · "+L("Verificação")+" · "+verification.name
+    }
     var cloneSource: SDCard? = nil
     var active: Bool { state == "working" }
     var good: Bool { state == "done" || state == "verified" }

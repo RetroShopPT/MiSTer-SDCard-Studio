@@ -81,7 +81,7 @@ struct SourcePanel: View {
                 .font(.system(size:23,weight:.medium)).foregroundStyle(Color.accentColor)
                 .frame(width:36)
             VStack(alignment:.leading,spacing:2) {
-                Text(model.format == .fusion ? L("INSTALADOR MiSTer") : model.format == .image ? L("IMAGEM DE DISCO") : L("CÓPIA DE ORIGEM")).font(.system(size:10,weight:.semibold)).tracking(1).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                Text(model.format == .fusion ? L("IMAGEM MR. FUSION") : model.format == .image ? L("IMAGEM DE DISCO") : L("CÓPIA DE ORIGEM")).font(.system(size:10,weight:.semibold)).tracking(1).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
                 Text(model.masterName).font(.system(size:15,weight:.semibold)).lineLimit(1).truncationMode(.middle)
                     .help(model.source?.path ?? L("Pasta, ZIP ou TAR.GZ"))
             }
@@ -89,7 +89,7 @@ struct SourcePanel: View {
             Picker(L("Tipo de origem"),selection:Binding(get:{model.format},set:{model.switchFormat($0)})) {
                 ForEach(OriginKind.allCases) { f in Text(f.name).tag(f) }
             }.labelsHidden().frame(width:162).disabled(model.busy || model.refreshing || model.downloading)
-            Label(model.cached ? L("Origem verificada") : "SHA-256",systemImage:model.cached ? "checkmark.shield.fill" : "shield.lefthalf.filled")
+            Label(model.verification == .off ? L("Origem")+" · SHA-256" : model.cached ? L("Origem verificada") : "SHA-256",systemImage:model.cached && model.verification != .off ? "checkmark.shield.fill" : "shield.lefthalf.filled")
                 .foregroundStyle(model.cached ? Color.studioMint : Color.secondary).font(.callout).fixedSize()
             if model.cached {
                 Button { model.release() } label: { Image(systemName:"arrow.counterclockwise") }
@@ -120,6 +120,7 @@ struct LanePanel: View {
     private var backup: Bool { lane.backup || model.mode == .backup }
     private var selected: Bool { single || model.checked.contains(c.id) }
     private var accent: Color {
+        if lane.unverifiedResult { return .orange }
         if lane.good { return scheme == .dark ? .mint : .studioMint }
         if lane.state == "error" { return .red }
         if lane.state == "cancelled" { return .orange }
@@ -136,6 +137,7 @@ struct LanePanel: View {
     }
     private var status: String {
         if lane.cancelling { return L("A parar em segurança…") }
+        if lane.unverifiedResult { return lane.ejectionNotice }
         if lane.fullFormat { return lane.phase }
         if backup { return lane.state == "idle" ? L("Pronto para leitura") : lane.phase }
         if lane.state=="done" { return L("Ejetado · pronto a retirar") }
@@ -156,7 +158,7 @@ struct LanePanel: View {
                 CardArt(color:accent,capacity:c.capacity,height:single ? 76 : 48)
                 VStack(alignment:.leading,spacing:4) {
                     HStack(spacing:8) {
-                        Text(c.label).font(.system(size:single ? 19 : 15,weight:.semibold)).lineLimit(1).truncationMode(.middle)
+                        Text(c.displayLabel).font(.system(size:single ? 19 : 15,weight:.semibold)).lineLimit(1).truncationMode(.middle)
                         Text(c.capacity).font(.system(size:single ? 14 : 12,weight:.medium)).foregroundStyle(.secondary).fixedSize()
                     }
                     HStack(spacing:7) {
@@ -169,7 +171,7 @@ struct LanePanel: View {
             }
             VStack(alignment:.leading,spacing:7) {
                 HStack(spacing:7) {
-                    Image(systemName:lane.good ? "checkmark.circle.fill" : lane.state == "error" ? "exclamationmark.triangle.fill" : "circle.fill")
+                    Image(systemName:lane.unverifiedResult ? "exclamationmark.triangle.fill" : lane.good ? "checkmark.circle.fill" : lane.state == "error" ? "exclamationmark.triangle.fill" : "circle.fill")
                         .font(.system(size:lane.good || lane.state=="error" ? 13 : 8)).foregroundStyle(accent)
                         .shadow(color:accent.opacity(0.35),radius:3)
                         .symbolEffect(.bounce, value:lane.good && !reduced)
@@ -181,7 +183,7 @@ struct LanePanel: View {
                 }
                 SpectrumBlocks(lane:lane,compact:!single)
                     .frame(height:single ? 40 : 23).accessibilityHidden(true)
-                if single && (lane.write || (backup && lane.state != "idle")) { stages.padding(.vertical,4) }
+                if single && (lane.write || (backup && lane.state != "idle")) { OperationStages(lane:lane).padding(.vertical,4) }
                 HStack(spacing:6) {
                     Text(single && !lane.detail.isEmpty ? lane.detail : smallDetail)
                         .lineLimit(single ? 3 : 1).truncationMode(.tail).help(lane.detail)
@@ -221,23 +223,69 @@ struct LanePanel: View {
             }
         }
     }
-    private var stages: some View {
-        let names: [String]
-        let step: Int
+}
+
+// Keep the engine’s step numbers stable and only show stages the chosen job executes.
+private struct OperationStages: View {
+    let lane: Lane
+    private var entries: [(Int,String)] {
+        if lane.backup { return [(0,L("Autorização")),(1,L("Leitura")),(2,L("Verificação"))] }
+        let check = lane.verification != .off
+        let quick = lane.eraseMode == .quick
+        var rows = [(0,L("Autorização"))]
         if lane.fullFormat {
-            names = [L("Autorização"),L("Escrever zeros"),L("Reler setores"),"exFAT",L("Verificação"),L("Ejeção")]
-            step = lane.step
-        } else if backup {
-            names = [L("Autorização"),L("Leitura"),L("Verificação")]
-            step = lane.fraction < 0.03 ? 0 : lane.fraction < 0.70 ? 1 : 2
+            if !quick {
+                rows.append((1,L("Escrever zeros")))
+                if lane.verification == .full { rows.append((2,L("Reler setores"))) }
+            }
+            rows.append((3,"exFAT"))
+            if check { rows.append((4,L("Verificação"))) }
+            rows.append((5,L("Ejeção")))
         } else if lane.raw {
-            names = [L("Autorização"),L("Imagem"),L("Formatação"),L("Gravação"),L("Verificação"),L("Ejeção")]
-            step = lane.step >= 4 ? lane.step-1 : lane.step
+            rows.append((1,L("Imagem")))
+            if !quick { rows.append((2,L("Formatação"))) }
+            rows.append((3,L("Gravação")))
+            if check { rows.append((5,L("Verificação"))) }
+            rows.append((6,L("Ejeção")))
         } else {
-            names = [L("Autorização"),L("Origem"),L("Formatação"),L("Arranque"),L("Cópia"),L("Verificação"),L("Limpeza")]
-            step = lane.step
+            if lane.cloneSource != nil { rows = [(0,L("Origem")),(1,L("Autorização"))] }
+            else { rows.append((1,L("Origem"))) }
+            rows.append((2,quick ? lane.eraseMode.name : L("Formatação")))
+            rows.append((3,L("Arranque")))
+            rows.append((4,L("Cópia")))
+            if check { rows.append((5,L("Verificação"))) }
+            rows.append((6,L("Limpeza")))
         }
-        return SpectrumStages(names:names,step:lane.failedBeforeTransfer ? 0 : step,lane:lane)
+        return rows
+    }
+    private var current: Int {
+        if lane.backup { return lane.fraction < 0.03 ? 0 : lane.fraction < 0.70 ? 1 : 2 }
+        if lane.cloneSource != nil {
+            if lane.fraction < 0 || (lane.fraction >= 0.10 && lane.fraction < 0.12) { return 1 }
+            if lane.fraction < 0.10 { return 0 }
+        }
+        return lane.failedBeforeTransfer ? 0 : lane.step
+    }
+    var body: some View {
+        let rows = entries
+        let visible = rows.lastIndex { $0.0 <= current } ?? 0
+        return SpectrumStages(names:rows.map { $0.1 },step:visible,lane:lane)
+    }
+}
+
+private struct WritePolicySummary: View {
+    let erase: EraseMode
+    let verify: VerifyMode
+    var volumeOnly = false
+    var body: some View {
+        VStack(alignment:.leading,spacing:5) {
+            Label(erase.name+"  ·  "+L("Verificação")+"  ·  "+verify.name,
+                  systemImage:verify == .off ? "exclamationmark.triangle.fill" : "slider.horizontal.3")
+                .font(.callout.bold()).foregroundStyle(verify == .off ? Color.red : Color.primary)
+            Text(erase.note(verification:verify))
+            Text(verify.note(volumeOnly:volumeOnly))
+                .foregroundStyle(verify == .off ? Color.red : Color.primary)
+        }.font(.callout).fixedSize(horizontal:false,vertical:true)
     }
 }
 
@@ -249,21 +297,22 @@ struct FullFormatSheet: View {
     var body: some View {
         let target = plan.target
         VStack(alignment:.leading,spacing:14) {
-            Label(L("Formatar todo o cartão?"),systemImage:"exclamationmark.triangle.fill")
+            Label(L(plan.eraseMode == .quick ? "Formatar com QFormat?" : "Formatar todo o cartão?"),systemImage:"exclamationmark.triangle.fill")
                 .font(.title2.bold()).foregroundStyle(.red)
             Text(L("Esta ação apaga todos os dados e partições deste cartão. É irreversível."))
                 .fixedSize(horizontal:false,vertical:true)
             HStack(spacing:12) {
                 CardArt(color:.studioPink,capacity:target.capacity,height:55)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(target.label).bold().lineLimit(2).truncationMode(.middle).help(target.label)
+                    Text(target.displayLabel).bold().lineLimit(2).truncationMode(.middle).help(target.displayLabel)
                     Text(target.disk+" · "+L(target.reader)).font(.system(size:12,design:.monospaced))
                         .lineLimit(2).truncationMode(.middle).help(L(target.reader))
                 }
                 Spacer(minLength:4)
                 Text(target.capacity).font(.headline).fixedSize()
             }.studioPanel(tint:.red)
-            Text(L("O macOS vai pedir autorização. A app escreve zeros em todos os setores, relê o cartão e cria um volume exFAT vazio chamado MISTER_SD."))
+            WritePolicySummary(erase:plan.eraseMode,verify:plan.verification,volumeOnly:true)
+            Text(L("O macOS vai pedir autorização para criar um volume exFAT vazio chamado MISTER_SD."))
                 .fixedSize(horizontal:false,vertical:true)
             Label(L("Sem instalação nem arranque da MiSTer."),systemImage:"info.circle").font(.callout.bold())
             if !model.stillCurrent(plan) && !model.scanning {
@@ -273,10 +322,10 @@ struct FullFormatSheet: View {
                 Spacer()
                 Button(L("Cancelar")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("Apagar e formatar"),role:.destructive) {
-                    guard model.stillCurrent(plan) else { return }
+                    guard !model.scanning, model.stillCurrent(plan) else { return }
                     model.approveFullFormat(plan)
                     dismiss()
-                }.buttonStyle(.borderedProminent).tint(.red).disabled(!model.stillCurrent(plan))
+                }.buttonStyle(.borderedProminent).tint(.red).disabled(model.scanning || !model.stillCurrent(plan))
             }
         }.padding(24).frame(width:535)
     }
@@ -293,7 +342,7 @@ struct ApprovalSheet: View {
                 Label(L(source ? "Origem · Só de leitura" : "Destino · Todos os dados serão apagados"),
                       systemImage:source ? "lock.shield.fill" : "exclamationmark.triangle.fill")
                     .font(.callout.bold()).foregroundStyle(source ? Color.primary : Color.red)
-                Text(card.label).bold().lineLimit(1).truncationMode(.middle).help(card.label)
+                Text(card.displayLabel).bold().lineLimit(1).truncationMode(.middle).help(card.displayLabel)
                 Text(card.disk+" · "+L(card.reader)).font(.system(size:12,design:.monospaced))
                     .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             }
@@ -308,12 +357,12 @@ struct ApprovalSheet: View {
                 .font(.title2.bold()).foregroundStyle(.red)
             cloneRow(source,source:true)
             cloneRow(destination,source:false)
-            Text(L("A formatação completa do destino é irreversível. A app recria o arranque e ajusta o exFAT a toda a capacidade disponível. Copia os ficheiros da MiSTer e ignora os setores livres da origem."))
+            Text(L("A clonagem apaga todas as partições do destino, recria o arranque e ajusta o exFAT ao espaço disponível. A origem fica intacta."))
                 .fixedSize(horizontal:false,vertical:true)
         } else {
             Label(plan.cards.count==1 ? L("Apagar este cartão?") : L("Apagar estes %@ cartões?").replacingOccurrences(of:"%@",with:String(plan.cards.count)),systemImage:"exclamationmark.triangle.fill")
                 .font(.title2.bold()).foregroundStyle(.red)
-            Text(L("A formatação completa apaga todas as partições e todos os ficheiros dos destinos abaixo. Esta ação é irreversível."))
+            Text(L("Todos os ficheiros e partições dos destinos abaixo serão apagados. Esta ação é irreversível."))
             if plan.format == .fusion {
                 Text(L("O instalador Mr. Fusion substitui todas as partições. A instalação base e a expansão do cartão terminam na DE10-Nano. A tua cópia personalizada não será incluída.")).font(.callout.weight(.medium))
             } else if plan.format == .image {
@@ -327,7 +376,7 @@ struct ApprovalSheet: View {
                         HStack {
                             Text(card.disk).font(.system(.body,design:.monospaced).bold())
                             VStack(alignment:.leading) {
-                                Text(card.label).bold().lineLimit(1).truncationMode(.middle).help(card.label)
+                                Text(card.displayLabel).bold().lineLimit(1).truncationMode(.middle).help(card.displayLabel)
                                 Text(L(card.reader)+" · "+L("%@ usados").replacingOccurrences(of:"%@",with:card.used)).foregroundStyle(.secondary).font(.callout).lineLimit(1).truncationMode(.middle)
                             }
                             Spacer()
@@ -336,23 +385,24 @@ struct ApprovalSheet: View {
                         if card.id != plan.cards.last?.id { Divider() }
                     }
                 }
-            }.frame(height:min(218,CGFloat(plan.cards.count)*55)).studioPanel()
+            }.frame(height:min(151,CGFloat(plan.cards.count)*55)).studioPanel()
             Text(L("Confirma cada leitor. O macOS vai pedir autorização para este lote. Um novo cartão exige outra confirmação."))
         }
     }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
+        VStack(alignment:.leading,spacing:11) {
             confirmation
-            if !model.stillCurrent(plan) && !(plan.mode == .clone && model.scanning) { Text(L("A seleção mudou. Fecha esta janela e volta a confirmar os destinos.")).foregroundStyle(.red) }
+            WritePolicySummary(erase:plan.eraseMode,verify:plan.verification)
+            if !model.stillCurrent(plan) && !model.scanning { Text(L("A seleção mudou. Fecha esta janela e volta a confirmar os destinos.")).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button(L("Cancelar")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L(plan.cloneSource == nil ? "Apagar e instalar" : "Apagar e clonar"),role:.destructive) {
-                    guard model.stillCurrent(plan) else { return }
+                    guard !model.scanning, model.stillCurrent(plan) else { return }
                     model.approve(plan)
                     dismiss()
-                }.buttonStyle(.borderedProminent).tint(.red).disabled(!model.stillCurrent(plan))
+                }.buttonStyle(.borderedProminent).tint(.red).disabled(model.scanning || !model.stillCurrent(plan))
             }
         }.padding(24).frame(width:535)
     }
@@ -366,7 +416,7 @@ struct ClonePanel: View {
     private var target: SDCard? { model.cloneTarget ?? model.cloneLane?.card }
     private var heading: String {
         if !model.cloneSummary.isEmpty { return model.cloneSummary }
-        return L("Arranque e ficheiros · Verificação SHA-256")
+        return model.verification == .off ? L("Arranque e ficheiros")+" · "+L("Sem verificação dos dados") : L("Arranque e ficheiros · Verificação SHA-256")
     }
 
     var body: some View {
@@ -381,12 +431,12 @@ struct ClonePanel: View {
             }.frame(height:24)
             HStack(spacing:12) {
                 CloneCard(source:true,card:source,options:model.cloneSources,locked:model.busy,
-                          completed:false,select:model.pickCloneSource)
+                          result:nil,erase:model.eraseMode,select:model.pickCloneSource)
                 Image(systemName:"arrow.right").font(.system(size:26,weight:.heavy))
                     .foregroundStyle(LinearGradient(colors:[.cyan,.indigo,.studioPink],startPoint:.leading,endPoint:.trailing))
                     .frame(width:38).accessibilityHidden(true)
                 CloneCard(source:false,card:target,options:model.cloneTargets,locked:model.busy || source == nil,
-                          completed:model.cloneLane?.state == "done",select:model.pickCloneTarget)
+                          result:model.cloneLane,erase:model.eraseMode,select:model.pickCloneTarget)
             }
             CloneProgress(lane:model.cloneLane,hasPair:source != nil && model.cloneTarget != nil,stop:stop)
         }
@@ -398,28 +448,32 @@ private struct CloneCard: View {
     let card: SDCard?
     let options: [SDCard]
     let locked: Bool
-    let completed: Bool
+    let result: Lane?
+    let erase: EraseMode
+    private var completed: Bool { result?.state == "done" }
+    private var unchecked: Bool { result?.unverifiedResult == true }
     let select: (String) -> Void
     @Environment(\.colorScheme) private var scheme
     private var title: String { L(source ? "Cartão de origem" : "Cartão de destino") }
     private var tint: Color { source ? (scheme == .dark ? .mint : Color(red:0.01,green:0.45,blue:0.38)) : .studioPink }
     private var badge: String {
         if source { return L("Só de leitura") }
-        return completed ? L("Ejetado · pronto a retirar") : L("Formatação completa")
+        if unchecked { return L("Sem verificação dos dados") }
+        return completed ? L("Ejetado · pronto a retirar") : erase.name
     }
     private var description: String {
         if let c = card { return c.disk+" · "+L(c.reader) }
         return L(source ? "Escolhe o cartão de origem" : "Escolhe o cartão de destino")
     }
-    private func label(_ c: SDCard) -> String { c.label+" · "+c.capacity+" · "+c.disk }
+    private func label(_ c: SDCard) -> String { c.displayLabel+" · "+c.capacity+" · "+c.disk }
 
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack(spacing:6) {
                 Text(title).font(.headline)
                 Spacer(minLength:2)
-                Label(badge,systemImage:source ? "lock.shield.fill" : completed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size:11,weight:.semibold)).foregroundStyle(completed ? Color.studioMint : tint)
+                Label(badge,systemImage:source ? "lock.shield.fill" : completed && !unchecked ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size:11,weight:.semibold)).foregroundStyle(unchecked ? Color.orange : completed ? Color.studioMint : tint)
             }.lineLimit(1).minimumScaleFactor(0.8)
             HStack(spacing:14) {
                 CardArt(color:source ? .mint : .studioPink,capacity:card?.capacity ?? "SD",height:78)
@@ -438,7 +492,7 @@ private struct CloneCard: View {
                         }
                     } label: {
                         HStack {
-                            Text(card?.label ?? L("Selecionar cartão"))
+                            Text(card?.displayLabel ?? L("Selecionar cartão"))
                                 .font(.system(size:14,weight:.semibold)).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength:4)
                             if let c = card { Text(c.capacity).fontWeight(.semibold).fixedSize() }
@@ -464,6 +518,7 @@ private struct CloneProgress: View {
         return lane.good ? 100 : min(99,Int(min(1,lane.fraction)*100))
     }
     private var status: String {
+        if let lane, lane.unverifiedResult { return lane.ejectionNotice }
         if let lane { return lane.cancelling ? L("A parar em segurança…") : lane.phase }
         return L(hasPair ? "Pronto para analisar" : "Liga dois leitores e seleciona os cartões.")
     }
@@ -490,8 +545,7 @@ private struct CloneProgress: View {
             SpectrumBlocks(lane:lane,compact:false)
                 .frame(height:42).accessibilityHidden(true)
             if let lane, lane.write {
-                SpectrumStages(names:[L("Origem"),L("Autorização"),L("Formatação"),L("Arranque"),L("Cópia"),L("Verificação"),L("Limpeza")],
-                               step:lane.fraction < 0 || (lane.fraction >= 0.10 && lane.fraction < 0.12) ? 1 : lane.fraction < 0.10 ? 0 : lane.step,lane:lane)
+                OperationStages(lane:lane)
             }
             HStack(spacing:8) {
                 Text(caption).lineLimit(2).truncationMode(.middle).help(caption)

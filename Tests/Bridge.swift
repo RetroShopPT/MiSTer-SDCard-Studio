@@ -1,5 +1,14 @@
 import AppKit
 import Foundation
+
+// The simulated app always starts with clean preferences and never changes Studio's defaults.
+final class UserDefaults {
+    static let standard = UserDefaults()
+    private var values: [String: String] = [:]
+    func string(forKey key: String) -> String? { values[key] }
+    func set(_ value: String, forKey key: String) { values[key] = value }
+}
+
 @main @MainActor struct BridgeChecks {
     static func wait(_ value: () -> Bool) async throws {
         for _ in 0..<200 {
@@ -8,6 +17,14 @@ import Foundation
         }
         fatalError("Sem resposta do simulador")
     }
+    static func checkFrozen(_ model: StudioModel, _ erase: EraseMode, _ verify: VerifyMode) {
+        precondition(model.busy && model.eraseMode == erase && model.verification == verify)
+        model.eraseMode = erase == .full ? .quick : .full
+        model.verification = verify == .full ? .off : .full
+        precondition(model.eraseMode == erase && model.verification == verify)
+        precondition(model.running.allSatisfy { $0.write && $0.eraseMode == erase && $0.verification == verify })
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.accessory)
         let bundle = Bundle.main
@@ -17,6 +34,7 @@ import Foundation
         defer { try? FileManager.default.removeItem(at:file) }
         StudioLanguage.overrideForTests="en"
         let model=StudioModel(history:HistoryStore(file:file))
+        precondition(model.eraseMode == .quick && model.verification == .full)
         model.mode = .multi
         model.source = URL(fileURLWithPath:"/dummy",isDirectory:true)
         model.refresh()
@@ -25,6 +43,20 @@ import Foundation
         for card in model.cards { model.toggle(card) }
         guard model.canStart,model.cards.allSatisfy({$0.disk.hasPrefix("fake")}) else { fatalError("Sem destinos de teste") }
         precondition(model.fullFormatPlan == nil)
+        let defaultBatch = model.selection!
+        precondition(defaultBatch.eraseMode == .quick && defaultBatch.verification == .full)
+        model.eraseMode = .full
+        precondition(!model.stillCurrent(defaultBatch))
+        model.approve(defaultBatch)
+        precondition(!model.busy)
+        let beforeData = model.selection!
+        precondition(beforeData.eraseMode == .full && beforeData.verification == .full)
+        model.verification = .data
+        precondition(!model.stillCurrent(beforeData))
+        model.approve(beforeData)
+        precondition(!model.busy)
+        model.eraseMode = .quick
+        model.verification = .full
         model.verify()
         precondition(model.running.count==4)
         try await wait{ !model.busy }
@@ -38,6 +70,7 @@ import Foundation
         let plan = model.selection!
         model.approve(plan)
         precondition(model.running.count==4)
+        checkFrozen(model, .quick, .full)
         try await wait{ !model.busy }
         precondition(model.history.todayDone == 3 && model.history.todayErrors == 1)
         precondition(model.history.todayBytes == 3*8807035218 && model.checked.isEmpty)
@@ -48,10 +81,15 @@ import Foundation
         defer { try? FileManager.default.removeItem(at:tmp) }
         let path = tmp.appendingPathComponent("MiSTer.img.gz")
         model.format = .fusion
+        model.verification = .off
         model.refresh()
         model.switchMode(.backup)
         try await wait { !model.scanning && !model.refreshing && model.canBackup }
         precondition(model.selection == nil && !model.canStart && model.chosen.count == 1)
+        precondition(model.verification == .full)
+        model.verification = .off
+        model.eraseMode = .full
+        precondition(model.verification == .full && model.eraseMode == .quick)
         precondition(model.chosen.first?.id == "read-only-test" && model.fullFormatPlan == nil)
         model.approve(plan)
         model.verify()
@@ -106,10 +144,22 @@ import Foundation
         model.singleID = "falso0"
         model.source = URL(fileURLWithPath:"/dummy/disc.img")
         precondition(!model.stillCurrent(oldFormat))
+        model.eraseMode = .quick
+        model.verification = .full
+        let beforeFullFormat = model.fullFormatPlan!
+        model.eraseMode = .full
+        model.approveFullFormat(beforeFullFormat)
+        precondition(!model.busy && !model.stillCurrent(beforeFullFormat))
+        let beforeDataFormat = model.fullFormatPlan!
+        model.verification = .data
+        model.approveFullFormat(beforeDataFormat)
+        precondition(!model.busy && !model.stillCurrent(beforeDataFormat))
         let format = model.fullFormatPlan!
+        precondition(format.eraseMode == .full && format.verification == .data)
         precondition(format.protectedSource == model.source)
         model.approveFullFormat(format)
         precondition(model.busy && model.primary?.write == true && model.primary?.fullFormat == true)
+        checkFrozen(model, .full, .data)
         precondition(model.fullFormatPlan == nil && !model.canTestAccess && !model.cached)
         model.approveFullFormat(format)
         model.switchMode(.multi)
@@ -129,7 +179,21 @@ import Foundation
         precondition(model.cloneTarget == nil && !model.canAnalyseClone)
         model.pickCloneTarget("falso1")
         precondition(model.canAnalyseClone && model.cloneSelection == nil && !model.canStart && !model.canBackup && model.fullFormatPlan == nil)
+        model.eraseMode = .full
+        model.verification = .full
         model.analyseClone()
+        try await wait { model.cloneReady }
+        let beforeQuickClone = model.cloneSelection!
+        model.eraseMode = .quick
+        model.approve(beforeQuickClone)
+        precondition(!model.busy && !model.stillCurrent(beforeQuickClone))
+        if !model.cloneReady { model.analyseClone() }
+        try await wait { model.cloneReady }
+        let beforeDataClone = model.cloneSelection!
+        model.verification = .data
+        model.approve(beforeDataClone)
+        precondition(!model.busy && !model.stillCurrent(beforeDataClone))
+        if !model.cloneReady { model.analyseClone() }
         try await wait { model.cloneReady }
         precondition(!model.cloneSummary.isEmpty && model.history.todayDone == 3)
         let stale = model.cloneSelection!
@@ -140,16 +204,45 @@ import Foundation
         model.analyseClone()
         try await wait { model.cloneReady }
         let clone = model.cloneSelection!
+        precondition(clone.eraseMode == .quick && clone.verification == .data)
         var badReceipt = clone
         badReceipt.cloneReceipt = String(repeating:"0",count:64)
         model.approve(badReceipt)
         precondition(!model.busy && model.stillCurrent(clone))
         model.approve(clone)
         precondition(model.busy && model.cloneLane?.write == true)
+        checkFrozen(model, .quick, .data)
         try await wait { !model.busy }
         precondition(model.cloneLane?.state == "done" && model.cloneTargetID.isEmpty && !model.cloneReady)
         precondition(model.history.todayDone == 4 && model.history.todayErrors == 1)
         precondition(model.history.todayBytes == 4*8807035218)
         print("Clone OK · distinct devices · explicit review · stale approval rejected · one verified destination")
+
+        // Skipping readback must not add the written bytes to production verification totals.
+        model.switchMode(.single)
+        try await wait { !model.scanning && !model.refreshing && model.cards.count == 4 }
+        model.source = path
+        model.format = .image
+        model.singleID = "falso3"
+        model.eraseMode = .quick
+        model.verification = .off
+        model.verify()
+        try await wait { !model.busy && model.primary?.state == "verified" }
+        let unverified = model.selection!
+        precondition(unverified.eraseMode == .quick && unverified.verification == .off)
+        model.approve(unverified)
+        checkFrozen(model, .quick, .off)
+        try await wait { !model.busy }
+        precondition(model.primary?.state == "done" && model.primary?.verification == .off)
+        precondition(model.history.todayDone == 5 && model.history.todayErrors == 1)
+        precondition(model.history.todayBytes == 4*8807035218)
+        model.eraseMode = .full
+        model.verification = .full
+        let last = try String(contentsOf:file,encoding:.utf8).split(separator:"\n").last!
+        let entry = try JSONSerialization.jsonObject(with:Data(last.utf8)) as! [String:Any]
+        let suffix = " · " + EraseMode.quick.name + " · " + L("Verificação") + " · " + VerifyMode.off.name
+        precondition(entry["disk"] as? String == "fake3" && entry["bytes"] as? Int == 0)
+        precondition((entry["message"] as? String)?.hasSuffix(suffix) == true)
+        print("Write options OK · frozen lanes · stale approvals rejected · skipped readback recorded with zero verified bytes")
     }
 }

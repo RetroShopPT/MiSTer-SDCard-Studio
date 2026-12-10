@@ -99,7 +99,7 @@ class BatchTests(unittest.TestCase):
         self.calls.append((unit.cid,args))
 
     @contextlib.contextmanager
-    def auth(self,items,notify,abort):
+    def auth(self,items,notify,abort,options):
         self.assertFalse(abort())
         notify('Autorização confirmada',.01,'simulação')
         sessions={c['disk']:(Mock(),cid) for c,cid in items}
@@ -169,6 +169,30 @@ class BatchTests(unittest.TestCase):
             self.assertIn((row['cid'],(t.DU,'eject',row['disk'])),self.calls)
             self.assertEqual({e['phase'] for e in events if e['cid']==row['cid'] and e.get('speed',0)>0},
                              {'A copiar a MiSTer','A verificar o cartão'})
+
+    def test_separate_jobs_keep_their_options(self):
+        a,b=self.card(1),self.card(2)
+        self.before_copy=self.pause_second
+        self.request([a,b],eraseMode='quick',verification='off')
+        self.assertTrue(self.paused.wait(6))
+        self.wait('disk1')
+        self.result(a,'done')
+        c=self.card(1)
+        self.request([c],job='full')
+        self.wait('disk1')
+        self.result(c,'done','full')
+        self.lift.set()
+        self.wait()
+        self.result(b,'done')
+        self.assertEqual([call.kwargs['options'] for call in self.authorize.call_args_list],
+                         [('quick','off'),('full','full')])
+        for row in (a,b,c):
+            commands=[args for cid,args in self.calls if cid==row['cid']]
+            self.assertIn(('/bin/sync',),commands)
+            self.assertIn((t.DU,'eject',row['disk']),commands)
+            self.assertEqual((t.DU,'mount',row['disk']+'s1') in commands,row==c)
+            self.assertEqual(any(e['phase']=='A verificar o cartão' for e in self.output()
+                                 if e.get('cid')==row['cid']),row==c)
 
     def test_cancel_one_lane_without_affecting_another(self):
         a,b=self.card(1),self.card(2)

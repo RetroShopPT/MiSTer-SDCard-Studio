@@ -117,7 +117,7 @@ class BatchAuthorization(unittest.TestCase):
     def test_one_prompt_two_independent_channels(self):
         messages = []
         closed = {disk: threading.Event() for disk in ('disk4', 'disk5')}
-        def echo(sock, disk, identity, purpose, external):
+        def echo(sock, disk, identity, purpose, external, options):
             with sock:
                 sock.settimeout(3)
                 while sock.recv(1):

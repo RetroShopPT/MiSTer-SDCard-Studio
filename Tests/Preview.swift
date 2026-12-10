@@ -16,6 +16,8 @@ import SwiftUI
         let backup=options.contains("backup")
         let done=options.contains("done")
         model.mode=backup ? .backup : multi ? .multi : .single
+        model.eraseMode = options.contains("quick") ? .quick : .full
+        model.verification = options.contains("data") ? .data : options.contains("off") ? .off : .full
         model.compressBackup = !options.contains("raw")
         let destination=URL(fileURLWithPath:"/Users/demo/MiSTer-2026-12-10.img"+(model.compressBackup ? ".gz" : ""))
         model.source=URL(fileURLWithPath:"/Users/demo/MiSTer-SD-Masters/MiSTer-2026-11-23",isDirectory:true)
@@ -39,6 +41,8 @@ import SwiftUI
             if !multi { model.singleID=card.id }
             if idle { model.cards.append(card);model.checked.insert(card.id);continue }
             var lane=Lane(card:card,batch:"example",write:true,start:Date().addingTimeInterval(-3378))
+            lane.eraseMode=model.eraseMode
+            lane.verification=model.verification
             lane.raw=model.format == .image
             lane.phase=lane.raw ? ["Imagem verificada e ejetada","A verificar a imagem","A gravar a imagem","A formatar o cartão completo"][k] : phases[k]
             lane.state=k==0 ? "done" : "working"
@@ -115,7 +119,7 @@ import SwiftUI
             11:23:02   [disk8]  A conferir a formatação · Leitura integral dos setores
             """
         }
-        if empty || idle { model.log="11:10:12   Sessão iniciada. A gravação requer confirmação dos destinos." }
+        if empty || idle { model.log="11:10:12   "+L("Sessão iniciada. A gravação requer confirmação dos destinos.") }
         if backup && !empty && !idle {
             model.log = """
             11:10:03   [disk8]  A confirmar o cartão de origem · A identificar o leitor e o cartão.
@@ -140,6 +144,8 @@ import SwiftUI
             }
             if !empty && !idle {
                 var lane = Lane(card:dst,batch:"example",write:true,start:Date().addingTimeInterval(-6412))
+                lane.eraseMode=model.eraseMode
+                lane.verification=model.verification
                 lane.cloneSource = src
                 lane.phase = done ? "Cartão preparado e ejetado" : "A copiar a MiSTer"
                 lane.state = done ? "done" : "working"

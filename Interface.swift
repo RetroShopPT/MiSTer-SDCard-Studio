@@ -3,7 +3,6 @@ import AppKit
 
 struct StudioView: View {
     @ObservedObject var model: StudioModel
-    @AppStorage("mechanicalTyping") private var typing=true
     @State private var approval: Approval?
     @State private var formatApproval: FullFormatPlan?
     @State private var history=false
@@ -36,7 +35,7 @@ struct StudioView: View {
                         } else {
                             if backup { BackupPanel(model:model) }
                             else if !multi && model.primary?.fullFormat == true && model.busy {
-                                Label(L("Formatação completa")+" · MISTER_SD · exFAT",systemImage:"eraser.fill")
+                                Label((model.primary?.eraseMode ?? model.eraseMode).name+" · MISTER_SD · exFAT",systemImage:"eraser.fill")
                                     .font(.headline).studioPanel()
                             } else { sourceControls }
                             deviceBar
@@ -168,7 +167,7 @@ struct StudioView: View {
                         if let l = model.primary, !model.cards.contains(where:{$0.id==l.id}) {
                             Text(l.card.disk+" · "+l.phase).tag(l.id)
                         }
-                        ForEach(model.cards) { c in Text(c.label+" · "+c.capacity+" · "+c.disk).tag(c.id) }
+                        ForEach(model.cards) { c in Text(c.displayLabel+" · "+c.capacity+" · "+c.disk).tag(c.id) }
                     }.labelsHidden().frame(maxWidth:320)
                 }
                 Spacer(minLength:0)
@@ -213,16 +212,62 @@ struct StudioView: View {
                     }.labelsHidden().frame(width:105)
                 }
                 Spacer()
-                Toggle(L("Escrita mecânica"),isOn:$typing).toggleStyle(.switch)
-                Button {
-                    let pb=NSPasteboard.general
-                    pb.clearContents()
-                    pb.setString(model.currentLog,forType:.string)
-                } label:{ Label(L("Copiar"),systemImage:"doc.on.doc") }.disabled(model.currentLog.isEmpty)
-                Button { model.showLog() } label:{ Label(L("Mostrar no Finder"),systemImage:"folder") }
+                ViewThatFits(in:.horizontal) {
+                    journalTools(compact:false,icons:false)
+                    journalTools(compact:false,icons:true)
+                    journalTools(compact:true,icons:true)
+                }
             }.controlSize(.small)
             if expanded { MechanicalLog(text:model.currentLog,height:height).id(model.filter) }
         }.onChange(of:model.filter) { _,v in if !v.isEmpty { expanded=true } }
+    }
+
+    private var settingsLocked: Bool {
+        model.busy || model.scanning || model.refreshing || model.downloading
+    }
+
+    private func journalTools(compact: Bool, icons: Bool) -> some View {
+        HStack(spacing:compact ? 6 : 10) {
+            if backup {
+                Label(L("Verificação SHA-256 obrigatória"),systemImage:"lock.shield")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                HStack(spacing:5) {
+                    if compact { Image(systemName:"eraser").foregroundStyle(.secondary) }
+                    else { Text(L("Formatação")).font(.callout) }
+                    Picker(L("Formatação"),selection:$model.eraseMode) {
+                        ForEach(EraseMode.allCases,id:\.self) { option in
+                            Text(option.name).tag(option)
+                        }
+                    }.labelsHidden().pickerStyle(.menu).disabled(settingsLocked)
+                }.help(model.eraseMode.note(verification:model.verification))
+                HStack(spacing:5) {
+                    if model.verification == .off {
+                        Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    } else if compact {
+                        Image(systemName:"checkmark.shield").foregroundStyle(.secondary)
+                    }
+                    if !compact { Text(L("Verificação")).font(.callout) }
+                    Picker(L("Verificação do destino"),selection:$model.verification) {
+                        ForEach(VerifyMode.allCases,id:\.self) { option in
+                            Text(option.name).tag(option)
+                        }
+                    }.labelsHidden().pickerStyle(.menu).disabled(settingsLocked)
+                }.help(model.verification.note(volumeOnly:false))
+            }
+            Button {
+                let pb=NSPasteboard.general
+                pb.clearContents()
+                pb.setString(model.currentLog,forType:.string)
+            } label: {
+                if icons { Image(systemName:"doc.on.doc").accessibilityLabel(L("Copiar")) }
+                else { Label(L("Copiar"),systemImage:"doc.on.doc") }
+            }.disabled(model.currentLog.isEmpty).help(L("Copiar"))
+            Button { model.showLog() } label:{
+                if icons { Image(systemName:"folder").accessibilityLabel(L("Mostrar no Finder")) }
+                else { Label(L("Mostrar no Finder"),systemImage:"folder") }
+            }.help(L("Mostrar no Finder"))
+        }.fixedSize(horizontal:true,vertical:false)
     }
 
     private var prepareTitle: String {
@@ -275,7 +320,7 @@ struct StudioView: View {
                 else { Text(L("Máximo de 8 em simultâneo")).font(.callout).foregroundStyle(.secondary) }
             } else {
                 Button { formatApproval = model.fullFormatPlan } label: {
-                    Label(L("Formatação completa…"),systemImage:"eraser")
+                    Label(model.eraseMode.button,systemImage:"eraser")
                 }.disabled(model.fullFormatPlan == nil).fixedSize()
                     .help(L("Apaga o cartão e cria um volume exFAT vazio. Não requer origem."))
                 ViewThatFits(in:.horizontal) {
@@ -285,10 +330,10 @@ struct StudioView: View {
                 }
             }
             Spacer(minLength:0)
-            Button(L("Verificar sem gravar")) { model.verify() }.disabled(!model.canStart).fixedSize()
+            Button(L("Verificar sem gravar")) { model.verify() }.disabled(!model.canStart || model.scanning).fixedSize()
             Button { approval=model.selection } label: {
                 Label(prepareTitle,systemImage:"sdcard")
-            }.buttonStyle(.borderedProminent).tint(Color.studioPink).disabled(!model.canStart).fixedSize()
+            }.buttonStyle(.borderedProminent).tint(Color.studioPink).disabled(!model.canStart || model.scanning).fixedSize()
         }.controlSize(.large).lineLimit(2).minimumScaleFactor(0.9).padding(.horizontal,24).padding(.vertical,13)
     }
 }

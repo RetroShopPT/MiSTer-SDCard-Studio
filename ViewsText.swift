@@ -1,10 +1,29 @@
 // Português → inglês, espanhol, francês. Os nomes dos produtos são comuns.
 let viewsText: [String:[String]] = [
+    "Completa": ["Full", "Completa", "Complète"],
+    "Só dados gravados": ["Written data only", "Solo datos grabados", "Données écrites uniquement"],
+    "Desligada": ["Off", "Desactivada", "Désactivée"],
+    "Sem verificação dos dados": ["Data verification off", "Sin verificación de datos", "Données non vérifiées"],
+    "Verificação do destino": ["Target verification", "Verificación del destino", "Vérification de la destination"],
+    "Verificação SHA-256 obrigatória": ["SHA-256 verification required", "Verificación SHA-256 obligatoria", "Vérification SHA-256 obligatoire"],
+    "Formatar com QFormat?": ["Use QFormat on this card?", "¿Usar QFormat en esta tarjeta?", "Utiliser QFormat sur cette carte ?"],
+    "QFormat ignora a escrita de zeros. Podem permanecer dados recuperáveis.": ["QFormat skips the zero pass. Old data may still be recoverable.", "QFormat omite la escritura de ceros. Es posible que se puedan recuperar datos antiguos.", "QFormat ignore l’écriture de zéros. D’anciennes données peuvent rester récupérables."],
+    "A app escreve zeros em todo o cartão e relê todos os setores.": ["The app writes zeros to the entire card and reads back every sector.", "La app escribe ceros en toda la tarjeta y vuelve a leer todos los sectores.", "L’app écrit des zéros sur toute la carte et relit chaque secteur."],
+    "A app escreve zeros em todo o cartão sem os reler.": ["The app writes zeros to the entire card without reading them back.", "La app escribe ceros en toda la tarjeta sin volver a leerlos.", "L’app écrit des zéros sur toute la carte sans les relire."],
+    "A app relê os dados gravados e compara as somas SHA-256.": ["The app reads back the written data and compares SHA-256 checksums.", "La app vuelve a leer los datos grabados y compara las sumas SHA-256.", "L’app relit les données écrites et compare les empreintes SHA-256."],
+    "Sem releitura dos dados gravados, alguns erros podem passar despercebidos.": ["Without data readback, some write errors may go undetected.", "Sin volver a leer los datos grabados, algunos errores pueden pasar desapercibidos.", "Sans relecture des données écrites, certaines erreurs peuvent passer inaperçues."],
+    "A app verifica o novo volume exFAT antes da ejeção.": ["The app checks the new exFAT volume before ejecting the card.", "La app verifica el nuevo volumen exFAT antes de expulsar la tarjeta.", "L’app vérifie le nouveau volume exFAT avant d’éjecter la carte."],
+    "A app confirma a estrutura, mas omite a verificação do volume exFAT.": ["The app checks the layout and skips the exFAT volume check.", "La app comprueba la estructura y omite la verificación del volumen exFAT.", "L’app contrôle la structure et ignore la vérification du volume exFAT."],
+    "O macOS vai pedir autorização para criar um volume exFAT vazio chamado MISTER_SD.": ["macOS will request authorization to create an empty exFAT volume named MISTER_SD.", "macOS pedirá autorización para crear un volumen exFAT vacío llamado MISTER_SD.", "macOS demandera l’autorisation de créer un volume exFAT vide nommé MISTER_SD."],
+    "A clonagem apaga todas as partições do destino, recria o arranque e ajusta o exFAT ao espaço disponível. A origem fica intacta.": ["Cloning erases all target partitions, recreates the bootloader and sizes exFAT to the available space. The source stays intact.", "La clonación borra todas las particiones del destino, reinstala el arranque y ajusta exFAT al espacio disponible. El origen queda intacto.", "Le clonage efface toutes les partitions de la destination, réinstalle le chargeur de démarrage et adapte la taille d’exFAT à l’espace disponible. La source reste intacte."],
+    "Todos os ficheiros e partições dos destinos abaixo serão apagados. Esta ação é irreversível.": ["All files and partitions on the targets below will be erased. This cannot be undone.", "Se borrarán todos los archivos y particiones de los destinos indicados. Esta acción es irreversible.", "Tous les fichiers et partitions des destinations ci-dessous seront effacés. Cette action est irréversible."],
+    "Arranque e ficheiros": ["Boot data and files", "Arranque y archivos", "Amorçage et fichiers"],
+    "Ejetado · sem verificação dos dados": ["Ejected · data not verified", "Expulsada · datos sin verificar", "Éjectée · données non vérifiées"],
+    "Ejetado · sem verificação do volume": ["Ejected · volume not verified", "Expulsada · volumen sin verificar", "Éjectée · volume non vérifié"],
     "Formatação completa…": ["Full Format…", "Formateo completo…", "Formatage complet…"],
     "Apagar e formatar": ["Erase and format", "Borrar y formatear", "Effacer et formater"],
     "Formatar todo o cartão?": ["Format the entire card?", "¿Formatear toda la tarjeta?", "Formater toute la carte ?"],
     "Esta ação apaga todos os dados e partições deste cartão. É irreversível.": ["This will erase all data and partitions on this card. This action cannot be undone.", "Se borrarán todos los datos y particiones de esta tarjeta. Esta acción es irreversible.", "Toutes les données et partitions de cette carte seront effacées. Cette action est irréversible."],
-    "O macOS vai pedir autorização. A app escreve zeros em todos os setores, relê o cartão e cria um volume exFAT vazio chamado MISTER_SD.": ["macOS will ask for authorization. The app writes zeros to every sector, reads the card back and creates an empty exFAT volume named MISTER_SD.", "macOS pedirá autorización. La app escribe ceros en todos los sectores, vuelve a leer la tarjeta y crea un volumen exFAT vacío llamado MISTER_SD.", "macOS vous demandera une autorisation. L’app écrit des zéros sur tous les secteurs, relit la carte et crée un volume exFAT vide nommé MISTER_SD."],
     "Sem instalação nem arranque da MiSTer.": ["No MiSTer installation or bootloader.", "Sin instalación ni arranque de MiSTer.", "Sans installation ni démarrage de MiSTer."],
     "Apaga o cartão e cria um volume exFAT vazio. Não requer origem.": ["Erase the card and create an empty exFAT volume. No source required.", "Borra la tarjeta y crea un volumen exFAT vacío. No se necesita origen.", "Efface la carte et crée un volume exFAT vide. Aucune source requise."],
     "Se parares agora, o cartão poderá ficar inutilizável até o voltares a formatar. Aguarda o fim da operação antes de o retirar.": ["Stopping now may leave the card unusable until you reformat it. Wait for the operation to stop before removing the card.", "Si paras ahora, la tarjeta podría quedar inutilizable hasta que vuelvas a formatearla. Espera a que la operación se detenga antes de retirarla.", "En cas d’arrêt, la carte risque de rester inutilisable jusqu’au prochain formatage. Attendez la fin de l’opération avant de la retirer."],
@@ -22,7 +41,7 @@ let viewsText: [String:[String]] = [
     "Privacidade e Segurança": ["Privacy & Security","Privacidad y seguridad","Confidentialité et sécurité"],
     "Clonagem MiSTer": ["MiSTer card cloning", "Clonación MiSTer", "Clonage MiSTer"],
     "Arranque e ficheiros · Verificação SHA-256": ["Boot data and files · SHA-256 verification", "Arranque y archivos · Verificación SHA-256", "Amorçage et fichiers · Vérification SHA-256"],
-    "Formatação completa": ["Full format", "Formateo completo", "Formatage complet"],
+    "Formatação completa": ["Full Format", "Formateo completo", "Formatage complet"],
     "Limpar seleção": ["Clear selection", "Borrar selección", "Effacer la sélection"],
     "Leitura dos ficheiros MiSTer": ["Read MiSTer files", "Lectura de archivos MiSTer", "Lecture des fichiers MiSTer"],
     "Ajuste automático do exFAT": ["Automatic exFAT resizing", "Ajuste automático de exFAT", "Redimensionnement automatique exFAT"],
@@ -40,7 +59,6 @@ let viewsText: [String:[String]] = [
     "Origem · Só de leitura": ["Source · Read only", "Origen · Solo lectura", "Source · Lecture seule"],
     "Destino · Todos os dados serão apagados": ["Target · All data will be erased", "Destino · Se borrarán todos los datos", "Destination · Toutes les données seront effacées"],
     "Apagar o destino e clonar?": ["Erase target and clone?", "¿Borrar el destino y clonar?", "Effacer la destination et cloner ?"],
-    "A formatação completa do destino é irreversível. A app recria o arranque e ajusta o exFAT a toda a capacidade disponível. Copia os ficheiros da MiSTer e ignora os setores livres da origem.": ["Formatting the entire target cannot be undone. The app reinstalls the bootloader and uses all remaining space for exFAT. It copies MiSTer files and skips unused sectors on the source.", "El formateo completo del destino es irreversible. La app reinstala el gestor de arranque y asigna a exFAT todo el espacio disponible. Copia los archivos MiSTer y omite los sectores libres del origen.", "Le formatage complet de la destination est irréversible. L’app réinstalle le chargeur de démarrage et réserve tout l’espace restant à exFAT. Elle copie les fichiers MiSTer et ignore les secteurs libres de la source."],
     "Apagar e clonar": ["Erase and clone", "Borrar y clonar", "Effacer et cloner"],
     "Um cartão": ["Single Card", "Una tarjeta", "Une carte"],
     "Vários cartões": ["Multi Card", "Varias tarjetas", "Plusieurs cartes"],
@@ -103,7 +121,6 @@ let viewsText: [String:[String]] = [
     "Aguarda a ejeção de cada cartão.": ["Wait for each card to eject.", "Espera a que se expulse cada tarjeta.", "Attendez l’éjection de chaque carte."],
     "Máximo de 8 em simultâneo": ["Up to 8 at once", "Hasta 8 a la vez", "Jusqu’à 8 à la fois"],
     "Mantém o cartão ligado até à ejeção.": ["Keep the card connected until it is ejected.", "Mantén la tarjeta conectada hasta la expulsión.", "Laissez la carte insérée jusqu’à l’éjection."],
-    "Formatação completa e ejeção automática": ["Full format and automatic ejection", "Formato completo y expulsión automática", "Formatage complet et éjection automatique"],
     "Verificar sem gravar": ["Verify without writing", "Verificar sin escribir", "Vérifier sans écrire"],
     "Preparar 1 cartão…": ["Prepare 1 card…", "Preparar 1 tarjeta…", "Préparer 1 carte…"],
     "Preparar %@ cartões…": ["Prepare %@ cards…", "Preparar %@ tarjetas…", "Préparer %@ cartes…"],
@@ -115,7 +132,7 @@ let viewsText: [String:[String]] = [
     "0 MB": ["0 MB", "0 MB", "0 Mo"],
     "Histórico": ["History", "Historial", "Historique"],
     "Estatísticas e exportação CSV": ["Statistics and CSV export", "Estadísticas y exportación CSV", "Statistiques et export CSV"],
-    "INSTALADOR MiSTer": ["MiSTer INSTALLER", "INSTALADOR MiSTer", "INSTALLATEUR MiSTer"],
+    "IMAGEM MR. FUSION": ["MR. FUSION IMAGE", "IMAGEN DE MR. FUSION", "IMAGE MR. FUSION"],
     "IMAGEM DE DISCO": ["DISK IMAGE", "IMAGEN DE DISCO", "IMAGE DISQUE"],
     "CÓPIA DE ORIGEM": ["SOURCE BACKUP", "COPIA DE ORIGEN", "COPIE SOURCE"],
     "Pasta, ZIP ou TAR.GZ": ["Folder, ZIP or TAR.GZ", "Carpeta, ZIP o TAR.GZ", "Dossier, ZIP ou TAR.GZ"],
@@ -151,7 +168,6 @@ let viewsText: [String:[String]] = [
     "Limpeza": ["Cleanup", "Limpieza", "Nettoyage"],
     "Apagar este cartão?": ["Erase this card?", "¿Borrar esta tarjeta?", "Effacer cette carte ?"],
     "Apagar estes %@ cartões?": ["Erase these %@ cards?", "¿Borrar estas %@ tarjetas?", "Effacer ces %@ cartes ?"],
-    "A formatação completa apaga todas as partições e todos os ficheiros dos destinos abaixo. Esta ação é irreversível.": ["A full format erases all partitions and files on the targets below. This action cannot be undone.", "El formato completo borra todas las particiones y todos los archivos de los destinos indicados. Esta acción es irreversible.", "Le formatage complet efface toutes les partitions et tous les fichiers des destinations ci-dessous. Cette action est irréversible."],
     "O instalador Mr. Fusion substitui todas as partições. A instalação base e a expansão do cartão terminam na DE10-Nano. A tua cópia personalizada não será incluída.": ["The Mr. Fusion installer replaces all partitions. The DE10-Nano completes the base installation and expands the partition. Your custom backup will not be included.", "El instalador Mr. Fusion sustituye todas las particiones. La DE10-Nano completa la instalación básica y amplía la partición. No se incluye tu copia personalizada.", "L’installateur Mr. Fusion remplace toutes les partitions. La DE10-Nano termine l’installation de base et étend la partition. Votre sauvegarde personnalisée ne sera pas incluse."],
     "A imagem substitui a tabela de partições e o arranque. O espaço restante não é expandido. A app preserva o conteúdo da imagem sem fazer limpeza.": ["The image replaces the partition table and boot data. Extra space remains unallocated. The app keeps the image contents intact and skips cleanup.", "La imagen sustituye la tabla de particiones y el arranque. El espacio restante queda sin asignar. La app conserva el contenido de la imagen y omite la limpieza.", "L’image remplace la table des partitions et les données de démarrage. L’espace libre n’est pas attribué. L’app préserve le contenu de l’image et ignore le nettoyage."],
     "Confirma cada leitor. O macOS vai pedir autorização para este lote. Um novo cartão exige outra confirmação.": ["Check each reader. macOS will request authorization for this batch. Each new card requires confirmation.", "Comprueba cada lector. macOS solicitará autorización para este lote. Cada tarjeta nueva requiere otra confirmación.", "Vérifiez chaque lecteur. macOS demandera une autorisation pour ce lot. Chaque nouvelle carte doit être confirmée."],
@@ -159,3 +175,31 @@ let viewsText: [String:[String]] = [
     "Cancelar": ["Cancel", "Cancelar", "Annuler"],
     "Apagar e instalar": ["Erase and install", "Borrar e instalar", "Effacer et installer"],
 ]
+
+extension VerifyMode {
+    var name: String {
+        switch self {
+        case .full: return L("Completa")
+        case .data: return L("Só dados gravados")
+        case .off: return L("Desligada")
+        }
+    }
+    func note(volumeOnly: Bool) -> String {
+        if volumeOnly {
+            return L(self == .off ? "A app confirma a estrutura, mas omite a verificação do volume exFAT." :
+                        "A app verifica o novo volume exFAT antes da ejeção.")
+        }
+        return L(self == .off ? "Sem releitura dos dados gravados, alguns erros podem passar despercebidos." :
+                     "A app relê os dados gravados e compara as somas SHA-256.")
+    }
+}
+
+extension EraseMode {
+    var name: String { self == .quick ? "QFormat" : L("Formatação completa") }
+    var button: String { self == .quick ? "QFormat…" : L("Formatação completa…") }
+    func note(verification: VerifyMode) -> String {
+        if self == .quick { return L("QFormat ignora a escrita de zeros. Podem permanecer dados recuperáveis.") }
+        return L(verification == .full ? "A app escreve zeros em todo o cartão e relê todos os setores." :
+                     "A app escreve zeros em todo o cartão sem os reler.")
+    }
+}
