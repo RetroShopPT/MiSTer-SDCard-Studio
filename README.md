@@ -159,5 +159,6 @@ xcodebuild -project MiSTerSD.xcodeproj -scheme MiSTerSD -configuration Release -
 
 - [Official Mr. Fusion v2.10 release](https://github.com/MiSTer-devel/mr-fusion/releases/tag/v2.10)
 - [MiSTer installation guide](https://mister-devel.github.io/MkDocs_MiSTer/setup/software/)
+- [First update with Downloader](https://mister-devel.github.io/MkDocs_MiSTer/setup/updater/)
 - [macOS storage privacy](https://support.apple.com/guide/security/secddd1d86a6/web)
-- [Apple on app identity](https://developer.apple.com/forums/thread/751658)
+- [Apple on file system permissions](https://developer.apple.com/forums/thread/678819)
