@@ -1,0 +1,119 @@
+import Foundation
+
+struct SDCard: Codable, Hashable, Identifiable {
+    let id, disk, label, capacity, bus, reader, used, detail: String
+    var bytes: Int64? = nil
+}
+
+struct StudioEvent: Decodable {
+    let kind: String
+    var job: String?
+    var cid: String?
+    var phase: String?
+    var detail: String?
+    var fraction: Double?
+    var speed: Double?
+    var eta: Double?
+    var receipt: String?
+    var bytes: Int64?
+    var cards: [SDCard]?
+    var sources: [SDCard]?
+}
+
+enum EngineError: LocalizedError {
+    case missing
+    var errorDescription: String? {
+        L("Falta o motor de instalação ou o Python 3 das ferramentas de desenvolvimento do Xcode.")
+    }
+}
+
+enum StudioMode: String, CaseIterable, Identifiable {
+    case single = "Single Card", multi = "Multi Card", backup = "Backup", clone = "Clone"
+    var name: String {
+        switch self {
+        case .single: return L("Um cartão")
+        case .multi: return L("Vários cartões")
+        case .backup: return L("Backup")
+        case .clone: return L("Clonar")
+        }
+    }
+    var id: Self { self }
+}
+
+enum OriginKind: String, CaseIterable, Identifiable {
+    case mister, fusion, image
+    var id: Self { self }
+    var name: String { self == .fusion ? "Mr. Fusion" : self == .image ? L("Imagem de disco") : L("Cópia MiSTer") }
+}
+
+struct Approval: Identifiable {
+    let id = UUID()
+    let cards: [SDCard]
+    let source: URL
+    let mode: StudioMode
+    let format: OriginKind
+    var cloneSource: SDCard? = nil
+    var cloneReceipt = ""
+}
+
+struct FullFormatPlan: Identifiable {
+    let id = UUID()
+    let target: SDCard
+    let protectedSource: URL?
+}
+
+struct Lane: Identifiable {
+    let card: SDCard
+    var id: String { card.id }
+    var batch = ""
+    var write = false
+    var start: Date?
+    var end: Date?
+    var state = "idle"
+    var phaseKey = "Disponível"
+    var detailKey = ""
+    var phase: String {
+        get { L(phaseKey) }
+        set { phaseKey = newValue }
+    }
+    var detail: String {
+        get { E(detailKey) }
+        set { detailKey = newValue }
+    }
+    var fraction = 0.0
+    var speed = 0.0
+    var eta: Double?
+    var receipt = ""
+    var log = ""
+    var cancelling = false
+    var raw = false
+    var backup = false
+    var accessTest = false
+    var fullFormat = false
+    var cloneSource: SDCard? = nil
+    var active: Bool { state == "working" }
+    var good: Bool { state == "done" || state == "verified" }
+    var pct: Int { good ? 100 : min(99,max(0,Int(fraction * 100))) }
+    var step: Int {
+        if fullFormat {
+            if phaseKey == "A ejetar o cartão" || fraction >= 0.995 { return 5 }
+            if phaseKey == "A verificar o volume exFAT" || fraction >= 0.96 { return 4 }
+            if phaseKey == "A criar o volume exFAT" || fraction >= 0.93 { return 3 }
+            if phaseKey == "A conferir a formatação" { return 2 }
+            if phaseKey == "A formatar o cartão completo" { return 1 }
+            return fraction >= 0.63 ? 2 : fraction >= 0.12 ? 1 : 0
+        }
+        if phaseKey == "Autorização confirmada" { return 0 }
+        if phaseKey == "Arranque verificado" { return 3 }
+        return fraction >= 0.98 ? 6 : fraction >= 0.79 ? 5 : fraction >= 0.51 ? 4 :
+            fraction >= 0.49 ? 3 : fraction >= 0.11 ? 2 : fraction >= 0.01 ? 1 : 0
+    }
+}
+
+func studioTime(_ seconds: TimeInterval) -> String {
+    let n = max(0,Int(seconds))
+    return String(format: "%02d:%02d:%02d", n/3600, (n/60)%60, n%60)
+}
+func studioRate(_ speed: Double) -> String {
+    String(format:"%.1f MB/s",speed / 1e6).replacingOccurrences(of:".",with:StudioLanguage.code=="en" ? "." : ",")
+}

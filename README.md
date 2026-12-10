@@ -1,0 +1,163 @@
+# MiSTer SDCard Studio 2.5.0
+
+**Production Edition · by RickDangerous (UltimateMiSTer)**
+
+[Download source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.5.0.zip) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/) · [Português](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/blob/main/README.pt-PT.md) · [Release notes](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/releases/tag/v2.5.0)
+
+**Apple Silicon · macOS 14 or later · Xcode · English / Português / Español / Français**
+
+Choose the result you want. For a fresh install, start with Mr. Fusion. To keep your setup and use the space on a larger card, choose Clone. To put the original safely away, make a verified backup first.
+
+![Multi Card tracking four individual SD cards through formatting, copying, verification and ejection](docs/Multi-EN.png)
+
+> **Source preview.** Every format, installation, restore or clone erases the entire target. Keep the original and a separate backup. Test on a spare card first. These screenshots use simulated cards and timings. Hardware validation of this preview is still in progress.
+
+## Find your workflow
+
+| Goal | Where to start |
+| --- | --- |
+| [Leave a card empty](#leave-a-card-empty) | Single Card · Full Format |
+| [Boot a fresh DE10-Nano](#boot-a-fresh-de10-nano) | Single Card · Install MiSTer |
+| [Save the original before you experiment](#save-the-original-before-you-experiment) | Backup · Back up |
+| [Restore an image with one reader](#restore-an-image-with-one-reader) | Single Card · Restore |
+| [Move from 128 GB to 256 GB](#move-from-128-gb-to-256-gb) | Clone · Clone to larger |
+| [Prepare a batch of up to eight cards](#prepare-a-batch-of-up-to-eight-cards) | Multi Card · Multi Card |
+
+## Before the first write
+
+1. Download the **v2.5.0 source ZIP**. Extract it, open **MiSTerSD.xcodeproj** in Xcode, select **MiSTerSD → My Mac** and press **⌘R**. The project uses Python 3 from Apple’s developer tools. No Terminal window is needed for card operations.
+2. Use the globe menu for **English, Português, Español or Français**. Disconnect unrelated drives. Start with a spare card, then confirm its reader, name, capacity and disk number.
+3. In **Single Card**, choose **Test access**. Authenticate in the macOS dialog. Studio reads 512 bytes without unmounting or writing. If this fails, stop and check permissions below.
+4. For installation or restore, **Verify without writing** checks the selected source and available capacity. Writing needs a separate confirmation. Review the destination and click the red button. You no longer have to type ERASE.
+
+This release includes the Xcode project and tests. Build it locally. There is no signed or notarized installer. Your disk images, production logs, games and signing credentials stay out of the repository.
+
+## Leave a card empty
+
+Choose this when you want one empty exFAT volume. To install MiSTer or clone a card, skip this step. Both workflows already write and check zeros.
+
+1. Choose the **target card**. You can leave the source blank. Keep backups on another device. The app blocks a target that contains the selected source.
+2. Click **Full Format…** at the lower left. Check the disk number, name, capacity and reader. **Every partition will be erased, including the boot partition.** Click **Erase and format**, then authenticate in macOS.
+3. Watch **Write zeros** and **Read back**. The app writes zeros across the logical capacity, then reads every sector to check the result. It creates one MBR partition, formats it as exFAT and verifies the volume.
+4. Wait for ejection. The volume is named **MISTER_SD** and contains no MiSTer installation.
+
+![MiSTer SDCard Studio reading back a target in Full Format with a ZX Spectrum progress display](docs/Format-EN.png)
+
+*At 76% overall, readback is still in progress. The highlighted third step tells you which pass is running.*
+
+A 128 GB card moves about 256 GB through the reader during these two passes. The time estimate covers the current pass. This independent formatter cannot guarantee forensic erasure or detect every fake-capacity card.
+
+## Boot a fresh DE10-Nano
+
+Start here for a new MiSTer installation. The Mac writes the installer and the DE10-Nano finishes the setup.
+
+1. Choose **Mr. Fusion** and click **Download**. This version uses the official v2.10 archive. Studio checks the ZIP and the extracted image against the expected SHA-256 values.
+2. Select a spare microSD and click **Verify without writing**. Check the source and capacity, then review the target again under **Prepare card…**.
+3. Click **Erase and install** and authorize the operation. Wait for verification and ejection. With the DE10-Nano powered off, insert the microSD into the board’s own slot.
+4. Power on and leave the board running while the installer expands the partition and installs MiSTer. Once the menu appears, connect to the network and run Downloader from Scripts to fetch updates.
+
+![Single Card showing Mr. Fusion v2.10, the Test access button and the format verification stage](docs/Fusion-EN.png)
+
+*The green source check confirms the installer. Wait for the card’s separate verification and ejection.*
+
+Already have a compatible installation folder, ZIP or TAR.GZ? Choose **MiSTer Backup** instead. Studio recreates the boot partition, copies files and checks their hashes. It cleans selected macOS metadata on the target while preserving MiSTer’s hidden files.
+
+## Save the original before you experiment
+
+With one reader, start here. A full image preserves the partition table, boot data, files and free sectors.
+
+1. Select **Backup**, identify the original and choose **IMG.GZ** for compression or **IMG** for a raw image.
+2. Click **Create backup…**. Give the file a new name on a different drive with enough free space. Allow room for the entire card plus 1 GiB.
+3. Approve read access. The card can eject while Studio is still checking the saved image. Wait for **Backup verified** before using the file.
+
+![Backup verified in MiSTer SDCard Studio with a compressed IMG.GZ file and the Use as source button](docs/Backup-EN.png)
+
+*Use as source takes the verified backup to Single Card. You still choose a destination.*
+
+Keep MiSTer.img.gz, MiSTer.img.gz.sha256 and MiSTer.img.sha256 together. For IMG, keep the image and its .sha256 file. Compression provides no encryption. An image can contain deleted files and private settings.
+
+## Restore an image with one reader
+
+Use this for an exact copy of the partition layout. For a larger data partition, use Clone with two readers.
+
+1. Click **Use as source** after a backup or select **Disk Image** and choose a trusted whole-disk image. Keep the original SD card aside.
+2. Insert a spare target with at least as many sectors as the original. Even two cards labelled 128 GB can differ in size. Run **Verify without writing**.
+3. Review the target under **Prepare card…**, then choose **Erase and install**. Studio writes the image and reads it back for a SHA-256 comparison. Wait for ejection.
+
+![The Disk Image source in Single Card as a MiSTer backup is written to the destination](docs/Restore-EN.png)
+
+*Disk Image reproduces the source layout. The progress display separates writing from verification.*
+
+Restoring a 128 GB card image to a 256 GB card keeps the old partition sizes. The extra space stays unallocated. Studio can stream IMG.GZ without creating a second full image on the Mac.
+
+## Move from 128 GB to 256 GB
+
+Use two readers to move a compatible MiSTer installation directly to a larger card and make the extra space available.
+
+1. Connect the original first. In **Clone**, choose it as **Source card** on the left. It needs one mounted FAT or exFAT volume and a supported boot image.
+2. Connect the new card. Choose it as **Target card** on the right. Confirm both readers and disk numbers before selecting **Analyze without writing**.
+3. Review the file count and size. Select **Clone…** and **Erase and clone**. Studio formats the target, recreates the boot data, sizes the exFAT partition to fit and verifies the copied files.
+4. After the target ejects, eject the source in Finder. Test the new card on the DE10-Nano. Open a familiar core, load a save and check the controller settings before reusing the original.
+
+![Two SD readers in MiSTer SDCard Studio with a 128 GB source on the left and a 256 GB target on the right](docs/Clone-EN.png)
+
+*The source on the left is read-only. The pink destination on the right will be erased.*
+
+For a file-based clone, Studio checks MiSTer, menu.rbf, linux/linux.img, linux/zImage_dtb and linux/uboot.img. If the boot image is unsupported or you need custom partitions, keep the original and use a full image backup.
+
+## Prepare a batch of up to eight cards
+
+Test one card on the board before repeating a setup across a batch. Label identical readers so you can match each one to its panel.
+
+1. Select **Multi Card** and the verified source. Connect the readers one at a time and select each intended destination.
+2. Run **Verify without writing**. Review the complete list under **Prepare cards…** and use **Erase and install** only when every entry belongs to the batch.
+3. Follow each card separately. Remove a card only when its own panel confirms ejection. A replacement requires its own confirmation and authorization.
+4. Filter the log by disk if a card fails. Open **History** to review production results or export a CSV.
+
+![Multi Card tracking four individual SD cards through formatting, copying, verification and ejection](docs/Multi-EN.png)
+
+*Four cards, four different stages. Only the green panel marked as ejected is ready to remove.*
+
+A hub shares bandwidth across readers. Stopping a card after writing begins can leave it incomplete. Leave all other readers connected until their own operations finish.
+
+## Troubleshooting
+
+### Why did macOS block direct access after I entered my password?
+
+Administrator authentication and access to storage are separate. Check **System Settings → Privacy & Security → Files and Folders** for Removable Volumes. If direct access is still blocked, review **Full Disk Access**. This is a broad permission. Only grant it to a build of Studio you trust. The shield next to **Test access** helps locate the exact app in Finder. Once all jobs finish, quit, reopen and repeat the read test. A consistent Apple Development signing identity can help macOS recognise your build across updates. A successful read still does not prove write access.
+
+### What if writing fails or the card is missing?
+
+Check the adapter’s lock switch and the reader. If the volume is mounted, eject it in Finder before disconnecting. Reconnect, refresh the list and check the disk number again. If the access test still fails, keep the original safe and stop. A full format cannot fix a blocked permission.
+
+### What do the coloured blocks mean?
+
+The X-Copy inspired grid has 100 blocks, one per percentage point of the operation. The ZX Spectrum stripe marks the active step. The log records details for each disk. You can turn off the **Typewriter effect** and copy the text immediately.
+
+### What if a checksum fails?
+
+Keep the original. Verify the source, use a different reader or spare card and repeat verification. A successful hash check only confirms the bytes checked. Test a completed installation on your own DE10-Nano before relying on it.
+
+## Supported sources and development
+
+- **Mr. Fusion** uses the pinned official DE10-Nano v2.10 ZIP. Both the archive and the unpacked 120 MiB image are checked.
+- **MiSTer Backup** accepts a folder, ZIP or TAR.GZ. The supported linux/uboot.img is 515,141 bytes with SHA-256 `e2d46cf9fe1ec40ca2c9c7409870249f267e06f70e5736dc6d30b4e21fe62a64`.
+- **Disk Image** supports whole-disk IMG, RAW and ISO files, including GZ, XZ and single-image ZIP. Image compatibility with the DE10-Nano depends on the image contents.
+- **Full Format** is an independent Studio feature. It creates an empty exFAT volume and has no dependency on the SD Association’s formatter.
+
+The SwiftUI front end verifies the Python engine against `Seal.swift`. If you change `tools.py`, review your changes, test them and update that constant with the output of `shasum -a 256 tools.py` before building. The automated tests use simulated devices and temporary files.
+
+```sh
+/usr/bin/python3 -B -m unittest discover -s Tests
+xcrun swiftc -parse-as-library Language.swift EngineText.swift ViewsText.swift HistoryText.swift Card.swift Master.swift History.swift Seal.swift Model.swift Fusion.swift Tests/ModelChecks.swift -o .model-check && ./.model-check
+xcrun swiftc -parse-as-library Language.swift EngineText.swift ViewsText.swift HistoryText.swift Card.swift History.swift Tests/HistoryChecks.swift -o .history-check && ./.history-check
+/bin/sh Tests/check-bridge.sh
+xcodebuild -project MiSTerSD.xcodeproj -scheme MiSTerSD -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath .build build
+```
+
+## References
+
+- [Official Mr. Fusion v2.10 release](https://github.com/MiSTer-devel/mr-fusion/releases/tag/v2.10)
+- [MiSTer installation guide](https://mister-devel.github.io/MkDocs_MiSTer/setup/software/)
+- [macOS storage privacy](https://support.apple.com/guide/security/secddd1d86a6/web)
+- [Apple on app identity](https://developer.apple.com/forums/thread/751658)

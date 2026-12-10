@@ -1,0 +1,155 @@
+import AppKit
+import Foundation
+@main @MainActor struct BridgeChecks {
+    static func wait(_ value: () -> Bool) async throws {
+        for _ in 0..<200 {
+            if value() { return }
+            try await Task.sleep(for:.milliseconds(30))
+        }
+        fatalError("Sem resposta do simulador")
+    }
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let bundle = Bundle.main
+        guard bundle.bundleURL.lastPathComponent == "Sim.app", let url=bundle.url(forResource:"tools",withExtension:"py"),
+              try String(contentsOf:url,encoding:.utf8).hasPrefix("# Respostas sintéticas") else { fatalError("Recurso de testes em falta") }
+        let file=FileManager.default.temporaryDirectory.appendingPathComponent("Sim-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at:file) }
+        StudioLanguage.overrideForTests="en"
+        let model=StudioModel(history:HistoryStore(file:file))
+        model.mode = .multi
+        model.source = URL(fileURLWithPath:"/dummy",isDirectory:true)
+        model.refresh()
+        defer { model.shutdown() }
+        try await wait{ !model.scanning && model.cards.count==4 }
+        for card in model.cards { model.toggle(card) }
+        guard model.canStart,model.cards.allSatisfy({$0.disk.hasPrefix("fake")}) else { fatalError("Sem destinos de teste") }
+        precondition(model.fullFormatPlan == nil)
+        model.verify()
+        precondition(model.running.count==4)
+        try await wait{ !model.busy }
+        precondition(model.chosen.count==4 && model.lanes.values.allSatisfy{$0.state=="verified"})
+        let staleBatch = model.selection!
+        model.toggle(staleBatch.cards[0])
+        precondition(model.canStart && !model.stillCurrent(staleBatch))
+        model.approve(staleBatch)
+        precondition(!model.busy)
+        model.toggle(staleBatch.cards[0])
+        let plan = model.selection!
+        model.approve(plan)
+        precondition(model.running.count==4)
+        try await wait{ !model.busy }
+        precondition(model.history.todayDone == 3 && model.history.todayErrors == 1)
+        precondition(model.history.todayBytes == 3*8807035218 && model.checked.isEmpty)
+        precondition(model.lanes["falso1"]?.state=="error" && model.lanes["falso2"]?.state=="done")
+        print("Bridge OK · four simulated cards · four receipts · three successes · one isolated failure")
+        let tmp=FileManager.default.temporaryDirectory.appendingPathComponent("Sim-"+UUID().uuidString)
+        try FileManager.default.createDirectory(at:tmp,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:tmp) }
+        let path = tmp.appendingPathComponent("MiSTer.img.gz")
+        model.format = .fusion
+        model.refresh()
+        model.switchMode(.backup)
+        try await wait { !model.scanning && !model.refreshing && model.canBackup }
+        precondition(model.selection == nil && !model.canStart && model.chosen.count == 1)
+        precondition(model.chosen.first?.id == "read-only-test" && model.fullFormatPlan == nil)
+        model.approve(plan)
+        model.verify()
+        precondition(!model.busy)
+        model.beginBackup(model.chosen[0],to:path)
+        precondition(model.primary?.backup == true && model.primary?.write == false && model.busy)
+        model.switchMode(.single)
+        precondition(model.mode == .backup)
+        try await wait { !model.busy }
+        precondition(model.primary?.state=="done" && model.savedBackup == path)
+        precondition(model.history.todayDone == 3 && model.history.todayErrors == 1)
+        precondition(model.history.todayBytes == 3*8807035218)
+        precondition(model.primary?.phase == "Backup verified" && model.primary?.detail == "Card ejected.")
+        model.useBackup()
+        precondition(!model.error.isEmpty && model.mode == .backup)
+        for suffix in ["",".sha256"] { try Data().write(to:URL(fileURLWithPath:path.path+suffix)) }
+        model.useBackup()
+        precondition(!model.error.isEmpty && model.mode == .backup)
+        try Data().write(to:path.deletingPathExtension().appendingPathExtension("sha256"))
+        model.useBackup()
+        try await wait { !model.scanning && !model.refreshing && model.mode == .single }
+        precondition(model.format == .image && model.source == path)
+        precondition(!model.busy && model.selection == nil && model.checked.isEmpty && model.singleID.isEmpty)
+        model.singleID = model.cards[0].id
+        let before = model.cached
+        precondition(model.canTestAccess)
+        model.testAccess()
+        precondition(model.busy && model.primary?.accessTest == true && !model.canStart)
+        try await wait { !model.busy }
+        precondition(model.primary?.state == "verified" && model.primary?.phase == "Read access confirmed")
+        precondition(model.primary?.receipt == "" && model.cached == before && model.history.todayDone == 3)
+        print("Access OK · one device · read test · no write receipt · production counts unchanged")
+        let restore = model.selection!
+        model.singleID = model.cards[1].id
+        precondition(model.canStart && !model.stillCurrent(restore))
+        model.approve(restore)
+        precondition(!model.busy)
+        model.updateCards([model.cards[0]])
+        precondition(model.selection == nil)
+        print("Backup OK · no erase request · production counters intact · both hashes required · restore requires explicit target")
+        model.refresh()
+        try await wait { !model.scanning && model.cards.count == 4 }
+        model.format = .fusion
+        model.source = nil
+        model.singleID = "falso0"
+        model.cached = true
+        precondition(!model.canStart && model.fullFormatPlan != nil)
+        let oldFormat = model.fullFormatPlan!
+        model.singleID = "falso1"
+        model.approveFullFormat(oldFormat)
+        precondition(!model.busy && !model.stillCurrent(oldFormat) && model.cached)
+        model.singleID = "falso0"
+        model.source = URL(fileURLWithPath:"/dummy/disc.img")
+        precondition(!model.stillCurrent(oldFormat))
+        let format = model.fullFormatPlan!
+        precondition(format.protectedSource == model.source)
+        model.approveFullFormat(format)
+        precondition(model.busy && model.primary?.write == true && model.primary?.fullFormat == true)
+        precondition(model.fullFormatPlan == nil && !model.canTestAccess && !model.cached)
+        model.approveFullFormat(format)
+        model.switchMode(.multi)
+        precondition(model.running.count == 1 && model.mode == .single)
+        try await wait { !model.busy }
+        precondition(model.primary?.state == "done" && model.primary?.pct == 100)
+        precondition(model.primary?.detailKey == "MISTER_SD · exFAT · Sem instalação MiSTer. · Já podes retirar o cartão.")
+        precondition(model.history.todayDone == 3 && model.history.todayErrors == 1 && model.history.todayBytes == 3*8807035218)
+        print("Full format OK · independent of source · stale target blocked · no Fusion or history entry")
+        model.refresh()
+        model.switchMode(.clone)
+        try await wait { !model.scanning && !model.refreshing && model.cloneSources.count == 1 }
+        precondition(model.cloneSource == nil && model.cloneTargets.isEmpty)
+        model.pickCloneSource("read-clone")
+        precondition(model.cloneTargets.count == 3)
+        model.pickCloneTarget("falso0")
+        precondition(model.cloneTarget == nil && !model.canAnalyseClone)
+        model.pickCloneTarget("falso1")
+        precondition(model.canAnalyseClone && model.cloneSelection == nil && !model.canStart && !model.canBackup && model.fullFormatPlan == nil)
+        model.analyseClone()
+        try await wait { model.cloneReady }
+        precondition(!model.cloneSummary.isEmpty && model.history.todayDone == 3)
+        let stale = model.cloneSelection!
+        model.pickCloneTarget("falso2")
+        model.approve(stale)
+        precondition(!model.busy && !model.cloneReady && model.cloneSummary.isEmpty)
+        model.pickCloneTarget("falso1")
+        model.analyseClone()
+        try await wait { model.cloneReady }
+        let clone = model.cloneSelection!
+        var badReceipt = clone
+        badReceipt.cloneReceipt = String(repeating:"0",count:64)
+        model.approve(badReceipt)
+        precondition(!model.busy && model.stillCurrent(clone))
+        model.approve(clone)
+        precondition(model.busy && model.cloneLane?.write == true)
+        try await wait { !model.busy }
+        precondition(model.cloneLane?.state == "done" && model.cloneTargetID.isEmpty && !model.cloneReady)
+        precondition(model.history.todayDone == 4 && model.history.todayErrors == 1)
+        precondition(model.history.todayBytes == 4*8807035218)
+        print("Clone OK · distinct devices · explicit review · stale approval rejected · one verified destination")
+    }
+}

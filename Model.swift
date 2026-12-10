@@ -1,0 +1,652 @@
+import AppKit
+import SwiftUI
+import CryptoKit
+
+@MainActor
+final class StudioModel: NSObject, ObservableObject {
+    @Published var source = MasterLocation.suggested()
+    @Published var format: OriginKind = .mister
+    @Published var downloading = false
+    @Published var compressBackup = true
+    @Published var backupURL: URL?
+    @Published var savedBackup: URL?
+    private var explicitTarget = false
+    private var lastImage: URL?
+    private var lastFolder: URL?
+    @Published var cards: [SDCard] = []
+    @Published var lanes: [String:Lane] = [:]
+    @Published var mode: StudioMode = StudioMode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .single
+    @Published var singleID = ""
+    @Published var checked = Set<String>()
+    @Published var log = ""
+    @Published var filter = ""
+    @Published var error = ""
+    @Published var cached = false
+    @Published var scanning = false
+    @Published var refreshing = false
+    let history: HistoryStore
+    override convenience init() { self.init(history:HistoryStore()) }
+    init(history: HistoryStore) {
+        self.history = history
+        super.init()
+    }
+    private var starting = true
+    private var child: Process?
+    private var pipe: FileHandle?
+    private var activity: NSObjectProtocol?
+    private var logURL: URL?
+    private var refreshTask: Task<Void,Never>?
+    private var scanTimer: Task<Void,Never>?
+    private var scanAgain = false
+    private var stopping = false
+    private var lastCardIDs: [String] = []
+    private var firstScan = true
+    @Published private(set) var cloneSources: [SDCard] = []
+    @Published private var cloneCandidates: [SDCard] = []
+    @Published private(set) var cloneSourceID = ""
+    @Published private(set) var cloneTargetID = ""
+    @Published private var cloneReview = ""
+
+    var cloneSource: SDCard? { cloneSources.first { $0.id == cloneSourceID } }
+    var cloneTargets: [SDCard] {
+        guard let card = cloneSource else { return [] }
+        return cloneCandidates.filter { $0.disk != card.disk && $0.id != card.id }
+    }
+    var cloneTarget: SDCard? { cloneTargets.first { $0.id == cloneTargetID } }
+    var cloneLane: Lane? { lanes.values.first { $0.cloneSource != nil } }
+    var cloneSummary: String { E(cloneReview) }
+
+    private func invalidateClone() {
+        lanes.removeAll()
+        cloneReview = ""
+        error = ""
+    }
+    func pickCloneSource(_ id: String) {
+        guard mode == .clone, !busy, id != cloneSourceID,
+              id.isEmpty || cloneSources.contains(where: { $0.id == id }) else { return }
+        invalidateClone()
+        cloneTargetID = ""
+        cloneSourceID = id
+    }
+    func pickCloneTarget(_ id: String) {
+        guard mode == .clone, !busy, id != cloneTargetID || (id.isEmpty && cloneLane != nil),
+              id.isEmpty || cloneTargets.contains(where: { $0.id == id }) else { return }
+        invalidateClone()
+        cloneTargetID = id
+    }
+    func updateCloneCards(sources: [SDCard], targets: [SDCard]) {
+        guard mode == .clone, !busy else { return }
+        let sourceID = cloneSourceID, destID = cloneTargetID
+        let order: (SDCard,SDCard)->Bool = { $0.disk.localizedStandardCompare($1.disk) == .orderedAscending }
+        cloneSources = sources.sorted(by:order)
+        cloneCandidates = targets.sorted(by:order)
+        if cloneSource == nil { cloneSourceID = "" }
+        if cloneTarget == nil { cloneTargetID = "" }
+        if sourceID != cloneSourceID || destID != cloneTargetID {
+            if cloneLane?.state == "verified" {
+                invalidateClone()
+                append(L("Os cartões mudaram. Volta a analisar."))
+            }
+        }
+    }
+    var canAnalyseClone: Bool {
+        guard mode == .clone, !busy, !scanning, !refreshing, !downloading,
+              child?.isRunning == true, let src = cloneSource, let dst = cloneTarget else { return false }
+        return src.disk != dst.disk && src.id != dst.id
+    }
+    var cloneReady: Bool {
+        guard canAnalyseClone, let lane = cloneLane, lane.state == "verified",
+              lane.cloneSource?.id == cloneSourceID, lane.card.id == cloneTargetID else { return false }
+        return lane.receipt.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil
+    }
+    var cloneSelection: Approval? {
+        guard cloneReady, let src = cloneSource, let dst = cloneTarget, let lane = cloneLane else { return nil }
+        return Approval(cards:[dst],source:URL(fileURLWithPath:"/dev/"+src.disk),mode:.clone,
+                        format:.mister,cloneSource:src,cloneReceipt:lane.receipt)
+    }
+    func analyseClone() { beginClone(approval:nil) }
+
+    private func beginClone(approval: Approval?) {
+        guard canAnalyseClone, let src = cloneSource, let dst = cloneTarget else { return }
+        let key = UUID().uuidString
+        let writing = approval != nil
+        var packet: [String:Any] = [
+            "op":writing ? "clone" : "analyseClone","job":key,"language":StudioLanguage.code,
+            "reader":["cid":src.id,"disk":src.disk],"items":[["cid":dst.id,"disk":dst.disk]]
+        ]
+        if let approval {
+            guard approval.mode == .clone, stillCurrent(approval) else { return }
+            packet["approved"] = "APAGAR"
+            packet["receipt"] = approval.cloneReceipt
+        } else { cloneReview = "" }
+        guard send(packet) else { return }
+        var lane = Lane(card:dst,batch:key,write:writing,start:Date(),state:"working")
+        lane.cloneSource = src
+        lane.phase = "A identificar os dois cartões"
+        lane.detail = "Acesso ao cartão de origem só para leitura."
+        error = ""
+        lanes = [dst.id:lane]
+        append(L("Clonar")+" · "+src.label+" ("+src.disk+") → "+dst.label+" ("+dst.disk+")",for:dst)
+        syncActivity()
+    }
+
+
+    var running: [Lane] { lanes.values.filter(\.active) }
+    var busy: Bool { !running.isEmpty }
+    var chosen: [SDCard] {
+        cards.filter { !(lanes[$0.id]?.active ?? false) && (mode == .multi ? checked.contains($0.id) : singleID == $0.id) }
+    }
+    var canStart: Bool {
+        mode != .backup && mode != .clone && source != nil && !downloading && !refreshing && !chosen.isEmpty && chosen.count + running.count <= 8
+            && (mode == .multi || !busy) && (child?.isRunning ?? false)
+    }
+    var canBackup: Bool {
+        mode == .backup && !busy && !downloading && !refreshing && !scanning &&
+        chosen.count == 1 && (child?.isRunning ?? false)
+    }
+    var primary: Lane? {
+        if let item = lanes[singleID] { return item }
+        if let card = cards.first(where: {$0.id == singleID}) { return Lane(card:card) }
+        return nil
+    }
+    var visible: [Lane] {
+        var rows = Array(lanes.values.filter { l in
+            l.active || cards.contains { $0.id == l.id } ||
+            (l.write && !cards.contains { $0.disk == l.card.disk } && !running.contains { $0.card.disk == l.card.disk })
+        })
+        for c in cards where !rows.contains(where: { $0.id == c.id || $0.card.disk == c.disk }) {
+            rows.append(Lane(card:c))
+        }
+        return rows.sorted { $0.card.disk.localizedStandardCompare($1.card.disk) == .orderedAscending }
+    }
+    var masterName: String {
+        if format == .fusion { return "Mr. Fusion v"+FusionImage.version+" · DE10-Nano" }
+        guard let url = source else { return format == .image ? L("Escolhe um ficheiro de imagem") : L("Escolhe uma cópia da MiSTer") }
+        return url.lastPathComponent == "content" ? url.deletingLastPathComponent().lastPathComponent : url.lastPathComponent
+    }
+    var currentLog: String { lanes[filter]?.log ?? log }
+    func languageChanged() {
+        append(L("Idioma alterado."))
+    }
+    func switchMode(_ target: StudioMode) {
+        guard !busy, !downloading, target != mode else { return }
+        let changeRole = mode == .backup || target == .backup || mode == .clone || target == .clone
+        if changeRole {
+            explicitTarget = target != .backup
+            cloneSources = []
+            cloneCandidates = []
+            cloneReview = ""
+            cloneSourceID = ""
+            cloneTargetID = ""
+            if child?.isRunning == true && !refreshing { release() }
+            cards.removeAll()
+            lanes.removeAll()
+            cached = false
+            backupURL = nil
+            firstScan = true
+            error = ""
+        }
+        checked.removeAll()
+        singleID = target == .single && cards.count == 1 ? cards[0].id : ""
+        filter = ""
+        mode = target
+        UserDefaults.standard.set(mode.rawValue,forKey:"mode")
+        if changeRole && child != nil {
+            if target == .backup { append(L("Acesso ao cartão só para leitura.")) }
+            refresh()
+        }
+    }
+    func start() {
+        guard starting else { return }
+        starting = false
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MiSTer SDCard Studio Production")
+        do {
+            try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+            let path = dir.appendingPathComponent("MiSTer-\(Int(Date().timeIntervalSince1970)).log")
+            try Data().write(to:path,options:.withoutOverwriting)
+            logURL = path
+        } catch { self.error = error.localizedDescription }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification,NSWorkspace.didUnmountNotification,NSWorkspace.didRenameVolumeNotification] {
+            center.addObserver(self, selector:#selector(changed), name:name,object:nil)
+        }
+        append(mode == .backup ? L("Acesso ao cartão só para leitura.") : L("Sessão iniciada. A gravação requer confirmação dos destinos."))
+        refresh()
+        scanTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for:.seconds(16)) } catch { return }
+                if self?.child?.isRunning == true { self?.refresh() }
+            }
+        }
+    }
+    @objc private func changed() {
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            do { try await Task.sleep(for:.milliseconds(900)) } catch { return }
+            self?.refresh()
+        }
+    }
+    func shutdown() {
+        stopping = true
+        refreshTask?.cancel()
+        scanTimer?.cancel()
+        try? pipe?.close()
+        pipe = nil
+    }
+    func switchFormat(_ next: OriginKind) {
+        guard mode != .backup, mode != .clone, !busy, !refreshing, !downloading, next != format else { return }
+        if format == .image { lastImage = source } else if format == .mister { lastFolder = source }
+        release()
+        format = next
+        source = next == .fusion ? FusionImage.available : next == .image ? lastImage : lastFolder
+        checked.removeAll()
+        error = ""
+        if next == .fusion {
+            append("Mr. Fusion v"+FusionImage.version+" · "+L("A instalação termina no primeiro arranque na DE10-Nano."))
+            return
+        }
+        append(next == .image ? L("Imagem de disco · Gravação integral sem alterar as partições da imagem.") : L("Cópia MiSTer · Partições e arranque para a DE10-Nano."))
+    }
+    func obtainFusion() {
+        guard mode != .backup, mode != .clone, !busy, !refreshing, !downloading, format == .fusion else { return }
+        downloading = true
+        error = ""
+        release()
+        append(L("A descarregar o Mr. Fusion do GitHub · MiSTer-devel"))
+        Task {
+            defer { downloading = false }
+            do {
+                let file = try await FusionImage.download()
+                if format == .fusion { source = file }
+                append(L("Mr. Fusion descarregado · SHA-256 do ZIP confirmado."))
+            } catch {
+                self.error = L("Não foi possível obter o Mr. Fusion.")+" "+error.localizedDescription
+                append(self.error)
+            }
+        }
+    }
+    func chooseSource() {
+        guard mode != .backup, mode != .clone, !busy, let next = MasterLocation.choose(current:source,format:format), !busy else { return }
+        release()
+        source = next
+        append(L("Origem")+" · "+masterName)
+    }
+    func release() {
+        guard !busy, !refreshing else { return }
+        refreshing = true
+        if !send(["op":"release"]) { refreshing = false }
+        cached = false
+        filter = ""
+        lanes.removeAll()
+    }
+    func showLog() {
+        if let url = logURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
+    func refresh() {
+        guard !stopping, !((mode == .backup || mode == .clone) && busy) else { return }
+        if scanning { scanAgain = true; return }
+        if child == nil { launch() }
+        scanning = send(["op":mode == .clone ? "listClone" : mode == .backup ? "listBackup" : "list"])
+    }
+    func selectable(_ c: SDCard) -> Bool {
+        cards.contains(where: { $0.id == c.id }) && lanes[c.id]?.active != true
+    }
+    func toggle(_ c: SDCard) {
+        guard selectable(c) else { return }
+        if checked.contains(c.id) { checked.remove(c.id) }
+        else if checked.union(running.map(\.id)).count < 8 { checked.insert(c.id) }
+    }
+    func dismiss(_ lane: Lane) {
+        guard !lane.active, lanes[lane.id]?.active != true, lanes[lane.id]?.batch == lane.batch else { return }
+        lanes.removeValue(forKey:lane.id)
+        if filter == lane.id { filter = "" }
+        if singleID == lane.id && !selectable(lane.card) { singleID = "" }
+    }
+    var selection: Approval? {
+        guard canStart, let url = source else { return nil }
+        return Approval(cards:chosen,source:url,mode:mode,format:format)
+    }
+    func stillCurrent(_ plan: Approval) -> Bool {
+        if plan.mode == .clone {
+            guard let current = cloneSelection else { return false }
+            return current.cloneReceipt == plan.cloneReceipt && current.cloneSource?.id == plan.cloneSource?.id &&
+                current.cloneSource?.disk == plan.cloneSource?.disk && current.cards.map(\.id) == plan.cards.map(\.id) &&
+                current.cards.map(\.disk) == plan.cards.map(\.disk)
+        }
+        return canStart && format == plan.format && mode == plan.mode && chosen.map(\.id) == plan.cards.map(\.id) && source == plan.source
+    }
+    static func deviceAccessDenied(_ detail: String) -> Bool {
+        detail.range(of:#"^\[Errno (?:1|13)\] [^\n]+: '/dev/r?disk[0-9]+'$"#,options:.regularExpression) != nil
+    }
+    private var singleTargetAvailable: Bool {
+        mode == .single && !busy && !scanning && !refreshing && !downloading &&
+            chosen.count == 1 && child?.isRunning == true
+    }
+    var canTestAccess: Bool { singleTargetAvailable }
+    var fullFormatPlan: FullFormatPlan? {
+        guard singleTargetAvailable, let target = chosen.first else { return nil }
+        return FullFormatPlan(target:target,protectedSource:source)
+    }
+    func stillCurrent(_ plan: FullFormatPlan) -> Bool {
+        guard singleTargetAvailable, source == plan.protectedSource, let current = chosen.first else { return false }
+        let target = plan.target
+        return current.id == target.id && current.disk == target.disk && current.reader == target.reader &&
+            current.label == target.label && current.capacity == target.capacity && current.bus == target.bus
+    }
+    func approveFullFormat(_ plan: FullFormatPlan) {
+        guard stillCurrent(plan) else { return }
+        let target = plan.target
+        let key = plan.id.uuidString
+        var request: [String:Any] = ["op":"fullFormat","job":key,"language":StudioLanguage.code,
+                                     "approved":"APAGAR","items":[["disk":target.disk,"cid":target.id]]]
+        if let origin = plan.protectedSource { request["protectSource"] = origin.path }
+        guard send(request) else { return }
+        var lane = Lane(card:target,batch:key,write:true,start:Date(),state:"working")
+        lane.fullFormat = true
+        cached = false
+        lane.phase = "A confirmar o destino"
+        lane.detail = "A identificar o leitor e o cartão."
+        explicitTarget = true
+        error = ""
+        filter = ""
+        lanes[target.id] = lane
+        cards.removeAll { $0.id == target.id }
+        append(L("Formatação completa")+" · "+target.label+" · "+target.capacity+" → MISTER_SD · exFAT",for:target)
+        syncActivity()
+    }
+    func testAccess() {
+        guard canTestAccess, let card = chosen.first else { return }
+        let key = UUID().uuidString
+        let request: [String:Any] = ["op":"testAccess","language":StudioLanguage.code,"job":key,
+                                     "items":[["cid":card.id,"disk":card.disk]]]
+        guard send(request) else { return }
+        var lane = Lane(card:card,batch:key,start:Date(),state:"working")
+        lane.accessTest = true
+        lane.phase = "A testar o acesso de leitura"
+        lane.detail = "Acesso ao cartão só para leitura."
+        error = ""
+        filter = ""
+        lanes[card.id] = lane
+        cards.removeAll { $0.id == card.id }
+        append(lane.phase+" · "+card.label+" · "+card.capacity,for:card)
+        syncActivity()
+    }
+    func verify() {
+        guard let plan = selection else { return }
+        begin(plan,write:false)
+    }
+    func approve(_ plan: Approval) {
+        guard stillCurrent(plan) else { return }
+        if plan.mode == .clone { beginClone(approval:plan) } else { begin(plan,write:true) }
+    }
+    private func begin(_ plan: Approval,write: Bool) {
+        guard plan.mode != .clone, stillCurrent(plan) else { return }
+        let key = plan.id.uuidString
+        let payload = plan.cards.map { ["cid":$0.id, "disk":$0.disk, "receipt":write ? (lanes[$0.id]?.receipt ?? "") : ""] }
+        var packet: [String:Any] = ["job":key,"language":StudioLanguage.code,"format":plan.format.rawValue,"source":plan.source.path,"op":write ? "write":"validate","items":payload]
+        if write { packet["approved"] = "APAGAR" }
+        guard send(packet) else { return }
+        error = ""
+        for card in plan.cards {
+            var l = Lane(card:card,batch:key,write:write,start:Date(),state:"working")
+            l.raw = plan.format != .mister
+            l.phase = write ? "A confirmar o destino" : "A verificar a origem"
+            l.detail = "A identificar o leitor e o cartão."
+            lanes[card.id] = l
+            if write { checked.remove(card.id) }
+            append(l.phase+" · "+card.label+" · "+card.capacity,for:card)
+        }
+        cards.removeAll { card in plan.cards.contains { $0.id == card.id } }
+        filter = ""
+        syncActivity()
+    }
+    func chooseBackup() {
+        guard canBackup, let card = chosen.first else { return }
+        let packed = compressBackup
+        guard let url = MasterLocation.backupDestination(card:card,compressed:packed,previous:savedBackup) else { return }
+        guard packed == compressBackup, chosen.first == card else {
+            error = L("A origem mudou. Volta a selecionar o cartão.")
+            return
+        }
+        beginBackup(card,to:url)
+    }
+    func beginBackup(_ card: SDCard, to url: URL) {
+        guard canBackup, chosen.first == card, url.isFileURL,
+              url.lastPathComponent.lowercased().hasSuffix(compressBackup ? ".img.gz" : ".img") else {
+            error = L("Confirma o cartão e a extensão do backup.")
+            return
+        }
+        let key = UUID().uuidString
+        let packet: [String:Any] = ["op":"backup","job":key,"language":StudioLanguage.code,
+                                   "items":[["disk":card.disk,"cid":card.id]],"target":url.path]
+        guard send(packet) else { return }
+        error = ""
+        backupURL = url
+        var lane = Lane(card:card,batch:key,write:false,start:Date(),state:"working")
+        lane.backup = true
+        lane.phase = "A confirmar o cartão de origem"
+        lane.detail = "A identificar o leitor e o cartão."
+        lanes[card.id] = lane
+        cards.removeAll { $0.id == card.id }
+        append(L("Backup")+" · "+card.label+" · "+card.capacity+" → "+url.lastPathComponent,for:card)
+        syncActivity()
+    }
+    func showBackup() {
+        if let url = savedBackup { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
+    func useBackup() {
+        guard mode == .backup, !busy, !refreshing, let url = savedBackup else { return }
+        var files = [url, url.appendingPathExtension("sha256")]
+        if url.pathExtension.lowercased() == "gz" {
+            files.append(url.deletingPathExtension().appendingPathExtension("sha256"))
+        }
+        guard files.allSatisfy({ (try? $0.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey])).map{
+            $0.isRegularFile == true && $0.isSymbolicLink != true
+        } == true }) else {
+            error = L("O backup ou a soma SHA-256 já não está disponível.")
+            return
+        }
+        if format == .mister { lastFolder = source }
+        switchMode(.single)
+        format = .image
+        source = url
+        lastImage = url
+        append(L("Imagem selecionada. Escolhe e confirma um destino para restaurar."))
+    }
+    func cancel(_ lane: Lane) {
+        guard let current = lanes[lane.id],current.batch==lane.batch,current.active,!current.cancelling else { return }
+        if send(["op":"cancel","job":current.batch,"cid":current.id]) {
+            lanes[lane.id]?.cancelling = true
+            append(L("Cancelamento solicitado. Aguarda o fim da operação."),for:lane.card)
+        }
+    }
+    private func syncActivity() {
+        if busy && activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.idleSystemSleepDisabled],reason:L("Preparar cartões MiSTer"))
+        } else if !busy, let token = activity {
+            ProcessInfo.processInfo.endActivity(token)
+            activity = nil
+        }
+        NSApp.windows.filter{$0.canBecomeMain && !$0.isSheet}.forEach { $0.standardWindowButton(.closeButton)?.isEnabled = !busy }
+    }
+    private func append(_ message: String,for card: SDCard? = nil) {
+        let tag = card.map { "["+$0.disk+"]  " } ?? ""
+        let line = Date.now.formatted(date:.omitted,time:.standard)+"   "+tag+message+"\n"
+        log = String((log+line).suffix(14500))
+        if let id = card?.id, let old = lanes[id]?.log { lanes[id]?.log = String((old+line).suffix(12500)) }
+        guard let path = logURL, let file = try? FileHandle(forWritingTo:path) else { return }
+        defer { try? file.close() }
+        _ = try? file.seekToEnd()
+        try? file.write(contentsOf: Data(line.utf8))
+    }
+    private func launch() {
+        let proc = Process(), input = Pipe(), output = Pipe()
+        do {
+            guard let url = Bundle.main.url(forResource:"tools",withExtension:"py"),
+                  FileManager.default.isExecutableFile(atPath:"/usr/bin/python3") else { throw EngineError.missing }
+            let digest = SHA256.hash(data:try Data(contentsOf:url)).map{String(format:"%02x",$0)}.joined()
+            guard digest == EngineSeal.sha256 else { throw CocoaError(.fileReadCorruptFile) }
+            proc.executableURL = URL(fileURLWithPath:"/usr/bin/python3")
+            proc.arguments = ["-I","-B","-u",url.path,"studio",digest]
+            proc.standardOutput = output
+            proc.standardError = output
+            proc.standardInput = input
+            try proc.run()
+            child = proc
+            pipe = input.fileHandleForWriting
+            error = ""
+        } catch {
+            self.error = L("Não foi possível iniciar o motor.")+" "+error.localizedDescription
+            append(self.error)
+            return
+        }
+        let handle = output.fileHandleForReading
+        Task.detached(priority:.userInitiated) { [weak self] in
+            do {
+                for try await line in handle.bytes.lines { await self?.consume(line) }
+            } catch { try? handle.close() }
+            proc.waitUntilExit()
+            await self?.lostEngine()
+        }
+    }
+    @discardableResult private func send(_ packet: [String:Any]) -> Bool {
+        guard let input = pipe, child?.isRunning == true else { return false }
+        do {
+            var data = try JSONSerialization.data(withJSONObject:packet)
+            data.append(10)
+            try input.write(contentsOf:data)
+            return true
+        } catch { self.error = error.localizedDescription; return false }
+    }
+    private func lostEngine() {
+        child = nil
+        pipe = nil
+        if stopping { return }
+        scanning = false
+        refreshing = false
+        cached = false
+        error = L("O motor parou. Confirma os cartões antes de atualizar a lista.")
+        append(error)
+        for lane in running { finish(lane,result:"error",detail:error,bytes:0) }
+        cards = []
+        checked = []
+        updateCloneCards(sources:[],targets:[])
+    }
+    func updateCards(_ available: [SDCard]) {
+        let activeDisks = Set(running.map{$0.card.disk})
+        let next = available.filter { !activeDisks.contains($0.disk) }.sorted { $0.disk.localizedStandardCompare($1.disk) == .orderedAscending }
+        let ids = next.map(\.id)
+        let review = Set(running.filter{!$0.write}.map(\.id))
+        checked.formIntersection(Set(ids).union(review))
+        if firstScan || ids != lastCardIDs {
+            firstScan=false
+            if !busy || !Set(ids).subtracting(lastCardIDs).isEmpty {
+                append(next.isEmpty ? L("Nenhum cartão livre.") : next.count == 1 ? L("1 cartão disponível.") : "\(next.count) "+L("cartões disponíveis."))
+            }
+            lastCardIDs = ids
+        }
+        cards = next
+        for row in next {
+            for l in Array(lanes.values) where l.card.disk == row.disk && l.id != row.id && !l.active {
+                dismiss(l)
+            }
+        }
+        if !ids.contains(singleID) && lanes[singleID]?.active != true && lanes[singleID]?.write != true && lanes[singleID]?.backup != true { singleID = "" }
+        if (mode == .backup || (mode == .single && !explicitTarget)) && !busy && next.count == 1 && (singleID.isEmpty || lanes[singleID]?.state == "done") {
+            singleID = next[0].id
+        }
+        if !filter.isEmpty && !visible.contains(where:{$0.id==filter}) { filter = "" }
+    }
+    private func consume(_ line: String) {
+        guard let message = try? JSONDecoder().decode(StudioEvent.self,from:Data(line.utf8)) else {
+            if !line.isEmpty { append(String(line.prefix(450))) }
+            return
+        }
+        switch message.kind {
+        case "cards", "scanError", "backupCards", "backupScanError", "cloneCards", "cloneScanError":
+            scanning = false
+            // Uma pesquisa anterior à mudança de modo nunca fornece cartões à outra função.
+            if message.kind.hasPrefix("backup") != (mode == .backup) || message.kind.hasPrefix("clone") != (mode == .clone) {
+                scanAgain = false
+                refresh()
+                return
+            }
+            let failed = message.kind == "scanError" || message.kind.hasSuffix("ScanError")
+            if !failed, error.hasPrefix(L("Deteção")+" · ") { error = "" }
+            if mode == .clone { updateCloneCards(sources:message.sources ?? [],targets:message.cards ?? []) }
+            else { updateCards(message.cards ?? []) }
+            if failed { error = L("Deteção")+" · " + E(message.detail ?? L("Falha ao procurar os cartões.")) }
+            if scanAgain { scanAgain = false; refresh() }
+            return
+        case "released":
+            refreshing = false
+            if mode != .backup && mode != .clone { append(L("A origem foi libertada. A próxima operação volta a verificar os ficheiros.")) }
+            return
+        case "rejected":
+            refreshing = false
+            error = E(message.detail ?? L("Pedido recusado."))
+            append(error)
+            for l in running where l.batch == message.job { finish(l,result:"error",detail:error,bytes:0) }
+            return
+        default: break
+        }
+        guard let cid = message.cid, var l = lanes[cid], l.active, l.batch == message.job else { return }
+        let changed = message.phase != l.phaseKey
+        l.phase = message.phase ?? l.phaseKey
+        l.fraction = message.fraction ?? l.fraction
+        l.speed = message.speed ?? 0
+        l.eta = message.eta
+        l.detail = message.detail ?? ""
+        l.receipt = message.receipt ?? ""
+        if !l.accessTest, !l.fullFormat, l.cloneSource == nil, ["Origem verificada","Origem em memória","Imagem verificada","Imagem em memória"].contains(l.phaseKey) || message.kind == "verified" { cached = true }
+        if message.kind == "progress" {
+            lanes[cid] = l
+            if changed { append(l.phase+" · "+l.detail,for:l.card) }
+        } else if ["verified","done","error","cancelled"].contains(message.kind) {
+            finish(l,result:message.kind,detail:l.detailKey,bytes:message.bytes ?? 0)
+        }
+    }
+    private func finish(_ lane: Lane,result: String,detail: String,bytes: Int64) {
+        var l = lane
+        l.end = Date()
+        l.state = result
+        l.detail = detail
+        l.speed = 0
+        l.eta = nil
+        l.cancelling = false
+        if result == "error" {
+            l.phase = "Operação interrompida"
+            if Self.deviceAccessDenied(detail) {
+                append(detail,for:l.card)
+                l.detail = "O macOS bloqueou o acesso direto ao cartão."
+            }
+            error = l.card.disk + " · " + l.detail
+        }
+        if l.backup {
+            if result == "done" { savedBackup = backupURL }
+            backupURL = nil
+        }
+        if l.cloneSource != nil {
+            if result == "verified" { cloneReview = detail }
+            else if result != "done" { cloneReview = "" }
+            if l.write { cloneTargetID = "" }
+        }
+        if !l.fullFormat && !l.backup && l.cloneSource == nil && result == "done" && format == .fusion {
+            l.detail = L("Ejetado. Insere o cartão na DE10-Nano para terminar a instalação.")+" " + detail
+        }
+        if result == "done" { l.fraction = 1; NSApp.requestUserAttention(.informationalRequest) }
+        lanes[l.id] = l
+        append(l.phase+" · "+l.detail,for:l.card)
+        if l.write && !l.fullFormat {
+            let origin: String
+            if let reader = l.cloneSource { origin = L("Clonar")+" · "+reader.label+" · "+reader.disk }
+            else { origin = format == .fusion ? masterName : (l.raw ? L("Imagem")+" · " : "MiSTer · ")+masterName }
+            history.record(card:l.card,source:origin,result:result,bytes:bytes,started:l.start ?? Date(),message:l.detail)
+        } else if !l.write && l.cloneSource == nil && !cards.contains(where:{$0.disk==l.card.disk}) && result == "verified" {
+            cards.append(l.card)
+            if mode == .multi { checked.insert(l.id) }
+        }
+        syncActivity()
+        if child?.isRunning == true { changed() }
+    }
+}
