@@ -1,8 +1,8 @@
-# MiSTer SDCard Studio 2.5.0
+# MiSTer SDCard Studio 2.5.2
 
 **Production Edition · by RickDangerous (UltimateMiSTer)**
 
-[Download source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.5.0.zip) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/) · [Português](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/blob/main/README.pt-PT.md) · [Release notes](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/releases/tag/v2.5.0)
+[Download source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.5.2.zip) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/) · [Português](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/blob/main/README.pt-PT.md) · [Release notes](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/releases/tag/v2.5.2)
 
 **Apple Silicon · macOS 14 or later · Xcode · English / Português / Español / Français**
 
@@ -25,7 +25,7 @@ Choose the result you want. For a fresh install, start with Mr. Fusion. To keep 
 
 ## Before the first write
 
-1. Download the **v2.5.0 source ZIP**. Extract it, open **MiSTerSD.xcodeproj** in Xcode, select **MiSTerSD → My Mac** and press **⌘R**. The project uses Python 3 from Apple’s developer tools. No Terminal window is needed for card operations.
+1. Download the **v2.5.2 source ZIP**. Extract it, open **MiSTerSD.xcodeproj** in Xcode, select **MiSTerSD → My Mac** and press **⌘R**. The project uses Python 3 from Apple’s developer tools. No Terminal window is needed for card operations.
 2. Use the globe menu for **English, Português, Español or Français**. Disconnect unrelated drives. Start with a spare card, then confirm its reader, name, capacity and disk number.
 3. In **Single Card**, choose **Test access**. Authenticate in the macOS dialog. Studio reads 512 bytes without unmounting or writing. If this fails, stop and check permissions below.
 4. For installation or restore, **Verify without writing** checks the selected source and available capacity. Writing needs a separate confirmation. Review the destination and click the red button. You no longer have to type ERASE.
@@ -119,6 +119,12 @@ Test one card on the board before repeating a setup across a batch. Label identi
 *Four cards, four different stages. Only the green panel marked as ejected is ready to remove.*
 
 A hub shares bandwidth across readers. Stopping a card after writing begins can leave it incomplete. Leave all other readers connected until their own operations finish.
+
+## macOS disk access
+
+Studio requests macOS authorization for each selected device using **authopen**. The Python engine runs under your account. Full Format keeps the same device open from the initial read through the zero pass and readback, so closing the initial probe cannot trigger an early remount. If the card mounts again before writing, Studio stops. Close files using the card and eject it in Finder before changing readers.
+
+See [Apple’s macOS 27.3 privacy settings](https://support.apple.com/en-us/149699). Access to a folder alone can leave direct sector access blocked. Avoid granting broad permissions to interpreters or shells.
 
 ## Troubleshooting
 

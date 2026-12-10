@@ -25,7 +25,7 @@ class ImageFlow(unittest.TestCase):
         def device(target, mode):
             self.assertEqual(target, card)
             openings.append(mode)
-            if len(openings) == 4:
+            if len(openings) == 2:
                 self.assertEqual(storage.getvalue(), bytes(card['size']))
             storage.seek(0)
             yield storage
@@ -52,7 +52,7 @@ class ImageFlow(unittest.TestCase):
                 worker = pool.submit(helper, remote)
                 t.install_boot(card, 'cid', None, (peer, stream), raw=(path, len(payload), digest))
                 worker.result(timeout=5)
-            self.assertEqual(openings, ['r+b', 'r+b', 'rb', 'r+b', 'rb'])
+            self.assertEqual(openings, ['r+b', 'r+b'])
             self.assertEqual(storage.getvalue(), payload + bytes(card['size'] - len(payload)))
             self.assertEqual([c.args[1:] for c in t.launch.call_args_list if c.args[0] == t.DU],
                              [('unmountDisk', 'disk9'), ('eject', 'disk9')])

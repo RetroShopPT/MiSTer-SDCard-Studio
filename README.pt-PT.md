@@ -1,8 +1,8 @@
-# MiSTer SDCard Studio 2.5.0
+# MiSTer SDCard Studio 2.5.2
 
 **Production Edition · by RickDangerous (UltimateMiSTer)**
 
-[Guia ilustrado em inglês](https://ultimatemister.com/tutorials/mister-sdcard-studio/) · [Projeto público](https://github.com/RetroShopPT/MiSTer-SDCard-Studio) · [Código da versão 2.5.0](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.5.0.zip)
+[Guia ilustrado em inglês](https://ultimatemister.com/tutorials/mister-sdcard-studio/) · [Projeto público](https://github.com/RetroShopPT/MiSTer-SDCard-Studio) · [Código da versão 2.5.2](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.5.2.zip)
 
 > **Pré-lançamento para testes.** Compila o projeto no Xcode. Começa por um cartão de teste sem dados importantes e conserva o original até confirmares que a cópia arranca na DE10-Nano. A designação Production Edition identifica as funções de preparação em lote. Os ensaios automáticos usam cartões simulados.
 
@@ -20,7 +20,7 @@ No menu do globo, escolhe **Seguir o macOS**, **Português**, **English**, **Esp
 4. Se o macOS bloquear o acesso, usa o escudo junto de **Testar acesso**. Em **Privacidade e Segurança → Ficheiros e pastas**, verifica se a aplicação tem acesso a volumes amovíveis. Se o acesso direto continuar bloqueado, revê **Acesso total ao disco**. É uma permissão ampla. Só a concedas à app se confiares na compilação. Usa **Mostrar app no Finder** para identificar o executável correto. A autorização de administrador é independente desta permissão. [Privacidade no macOS](https://support.apple.com/guide/security/secddd1d86a6/web).
 5. Aguarda o fim das operações antes de fechar e reabrir a aplicação. Repete o teste. Se falhar, não avances para a formatação. Não retires cartões montados sem os ejetar no Finder.
 
-**Na versão 2.5.0**, podes formatar um cartão sem escolher uma imagem. A confirmação de apagamento faz-se por clique. Revê os destinos na janela e escolhe o botão vermelho da operação. Podes cancelar com Esc. O macOS trata da autenticação, sem abrir o Terminal.
+**Na versão 2.5.2**, podes formatar um cartão sem escolher uma imagem. A confirmação de apagamento faz-se por clique. Revê os destinos na janela e escolhe o botão vermelho da operação. Podes cancelar com Esc. O macOS trata da autenticação, sem abrir o Terminal.
 
 | Objetivo | Modo e origem | O que acontece ao espaço livre |
 | --- | --- | --- |
@@ -30,6 +30,8 @@ No menu do globo, escolhe **Seguir o macOS**, **Português**, **English**, **Esp
 | Guardar uma cópia integral | **Backup → IMG.GZ ou IMG** | A imagem inclui todos os setores, mesmo os livres. |
 | Repor uma imagem com um leitor | **Um cartão → Imagem de disco** | A geometria é preservada. Espaço adicional fica por alocar. |
 | Preparar várias unidades | **Vários cartões** | Cada destino segue o modo de origem escolhido. |
+
+**Acesso no macOS 27.3** — O acesso a uma pasta pode deixar a leitura direta dos setores bloqueada. Não concedas acesso total a um interpretador ou a uma shell. Consulta as [opções de privacidade da Apple](https://support.apple.com/en-us/149699) e testa de novo após reabrir a aplicação.
 
 ## Formatação completa
 
@@ -41,7 +43,7 @@ Escolhe esta opção se quiseres entregar um cartão vazio em exFAT ou verificar
 
 1. Em **Um cartão**, seleciona o destino. Podes deixar a origem por escolher. Se tiveres uma imagem ou pasta selecionada, a app bloqueia a formatação do cartão que contém essa origem. Confirma o nome, o identificador, o leitor e a capacidade. Se tiveres dúvidas quanto às permissões, usa **Testar acesso**.
 2. Clica em **Formatação completa…** no canto inferior esquerdo. **Esta opção elimina todas as partições, incluindo o arranque.** Confirma o cartão na janela e clica em **Apagar e formatar**. Autoriza a operação no macOS.
-3. O motor escreve zeros em todos os setores lógicos e volta a lê-los para confirmar os zeros. Cria uma tabela MBR com uma única partição exFAT chamada `MISTER_SD`, verifica o volume e ejeta o cartão.
+3. O motor mantém o cartão aberto desde o teste inicial até ao fim da releitura. Escreve zeros em todos os setores lógicos e volta a lê-los para confirmar os zeros. Se o volume voltar a ser montado antes de começar a escrever, a app interrompe a operação. Cria uma tabela MBR com uma única partição exFAT chamada `MISTER_SD`, verifica o volume e ejeta o cartão.
 4. Aguarda **Cartão formatado e ejetado** antes de o retirares. Se a operação for interrompida, o cartão pode precisar de nova formatação. Esta operação fica fora do total de cartões preparados.
 
 O cartão fica sem arranque MiSTer. A formatação é uma função própria da app, independente do SD Memory Card Formatter da SD Association. A releitura de zeros não deteta todas as falsificações de capacidade nem garante o apagamento físico de células de memória remapeadas.
@@ -74,7 +76,7 @@ O modo **Backup** lê todos os setores de um cartão de origem. A imagem conserv
 1. Escolhe **Backup** no topo e seleciona o cartão de origem. Confere o identificador, a capacidade e o leitor. Os cartões MiSTer elegíveis com proteção contra escrita também podem ser lidos.
 2. Escolhe **Comprimido · IMG.GZ** ou **Sem compressão · IMG**. As duas opções preservam o cartão completo. O tamanho do ficheiro comprimido depende também do conteúdo dos setores livres.
 3. Clica em **Criar backup…** e indica um nome novo numa pasta fora do cartão. Guarda em APFS ou exFAT se o ficheiro puder atingir 4 GiB. A app verifica o espaço disponível, reserva 1 GiB e recusa substituir ficheiros. Se o espaço livre deixar de ser suficiente, interrompe a operação e tenta remover os temporários.
-4. Autoriza o acesso de leitura na janela do macOS. O auxiliar recebe a identidade do cartão e abre o dispositivo apenas para leitura. O processo da tua conta guarda o ficheiro. A app desmonta o cartão, lê os setores e tenta ejetá-lo no fim da leitura. A verificação da imagem pode continuar no Mac após a ejeção. Se a ejeção falhar, confirma o estado do leitor no Finder.
+4. Autoriza o acesso de leitura na janela do macOS. O utilitário authopen do macOS abre o dispositivo apenas para leitura. O processo da tua conta guarda o ficheiro. A app desmonta o cartão, lê os setores e tenta ejetá-lo no fim da leitura. A verificação da imagem pode continuar no Mac após a ejeção. Se a ejeção falhar, confirma o estado do leitor no Finder.
 5. Aguarda **Backup verificado**. O motor relê o ficheiro guardado e compara o SHA-256 da imagem original com o da leitura do cartão. Usa o ícone de pasta para o localizar. Mantém as somas de verificação ao lado do ficheiro. O registo acompanha a operação, que fica fora da contagem de cartões preparados.
 
 | Formato | Ficheiros para um backup com o nome MiSTer | Verificação |
@@ -140,7 +142,7 @@ A mesma origem é extraída e validada uma vez por sessão. Alterações à orig
 ## Histórico e segurança
 
 - **Histórico** apresenta totais diários, tempo médio, erros e exportação CSV por filtro. Os registos ficam na conta local em `~/Library/Application Support/MiSTer SDCard Studio Production`. O registo textual fica em `~/Library/Logs/MiSTer SDCard Studio Production`.
-- Cada tarefa tem uma identidade de cartão, identificação de operação e canal local próprio. O auxiliar privilegiado recebe dados pelo canal, nunca o caminho da imagem. Um novo cartão não herda a autorização do anterior. O motor exclui discos internos do sistema, dispositivos virtuais, volumes protegidos, leitores não reconhecidos e setores de tamanho incompatível.
+- Cada tarefa tem uma identidade de cartão, identificação de operação e canal local próprio. O motor Python corre com a conta do utilizador. A app pede ao macOS direitos de acesso específicos para cada dispositivo e recebe um descritor do utilitário authopen. O teste de acesso e o backup só pedem leitura. A app confirma a identidade do cartão antes e depois da autorização. Um novo cartão não herda a autorização do anterior. O motor exclui discos internos do sistema, dispositivos virtuais, volumes protegidos, leitores não reconhecidos e setores de tamanho incompatível.
 - O registo pode ser filtrado por disco. **Escrita mecânica** pode ser desligada e respeita a redução de movimento. A opção **Copiar** utiliza o texto disponível mesmo durante a animação.
 - A escrita de zeros na superfície lógica não equivale a eliminação forense dos dados da memória flash.
 
@@ -158,6 +160,6 @@ xcrun swiftc -parse-as-library Language.swift EngineText.swift ViewsText.swift H
 xcodebuild -project MiSTerSD.xcodeproj -scheme MiSTerSD -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath .build build
 ```
 
-A soma de `tools.py` está fixada em `Seal.swift`. Se alterares o motor, revê as alterações, corre os testes e atualiza a constante com o resultado de `shasum -a 256 tools.py` antes de recompilar. O código dos auxiliares é verificado novamente após a autorização.
+A soma de `tools.py` está fixada em `Seal.swift`. Se alterares o motor, revê as alterações, corre os testes e atualiza a constante com o resultado de `shasum -a 256 tools.py` antes de recompilar. O utilitário authopen recebe a autorização pela entrada padrão. O motor verifica o tipo de dispositivo, a identidade e o modo de acesso do descritor recebido.
 
-Os testes usam ficheiros temporários, canais UNIX e discos virtuais em memória. Os ensaios cobrem concorrência, substituição de cartão, cancelamento, alterações da origem, ZIP, GZ, XZ, SHA-256, falhas de leitura, histórico e CSV. O renderizador em Tests/Preview.swift utiliza dados de demonstração. Nenhum teste automático autoriza escrita física. Os testes de backup simulam cartões protegidos, mudança de leitor, cancelamento, falta de espaço, adulteração dos dados, conflitos de nomes e restauro por blocos. Os testes de clonagem incluem a passagem simulada de 128 para 256 GB, a exclusão da própria origem como destino, alterações antes de confirmar, erros de leitura e a verificação dos ficheiros copiados. Os testes de acesso cobrem a leitura limitada a 512 bytes, a mudança do cartão e a recusa de permissões. Os testes de formatação incluem falhas de leitura, cancelamento, troca de cartão e validação da partição. Na versão 2.5.0 falta validar em equipamento real o acesso direto após a autorização do macOS, a formatação independente, o backup e o restauro, a clonagem com dois leitores e o arranque na DE10-Nano.
+Os testes usam ficheiros temporários, canais UNIX e discos virtuais em memória. Os ensaios cobrem concorrência, substituição de cartão, cancelamento, alterações da origem, ZIP, GZ, XZ, SHA-256, falhas de leitura, histórico e CSV. O renderizador em Tests/Preview.swift utiliza dados de demonstração. Nenhum teste automático autoriza escrita física. Os testes de backup simulam cartões protegidos, mudança de leitor, cancelamento, falta de espaço, adulteração dos dados, conflitos de nomes e restauro por blocos. Os testes de clonagem incluem a passagem simulada de 128 para 256 GB, a exclusão da própria origem como destino, alterações antes de confirmar, erros de leitura e a verificação dos ficheiros copiados. Os testes de acesso cobrem a leitura limitada a 512 bytes, a mudança do cartão e a recusa de permissões. Os testes de formatação incluem falhas de leitura, cancelamento, troca de cartão e validação da partição. Na versão 2.5.2 falta validar em equipamento real o acesso direto após a autorização do macOS, a formatação independente, o backup e o restauro, a clonagem com dois leitores e o arranque na DE10-Nano.

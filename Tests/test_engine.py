@@ -2,12 +2,10 @@
 import hashlib
 import io
 from pathlib import Path
-import stat
 import struct
 import tempfile
-import types
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import call, patch
 import tools as t
 
 def layout():
@@ -50,10 +48,11 @@ class Tests(unittest.TestCase):
         struct.pack_into('<I',m,470,q['PartitionMapPartitionOffset']//512)
         simulated=Memory(bytes(m)+b'?'*(size-len(m)))
         u=b'data'*1025
-        with patch.object(t,'open',return_value=simulated,create=True),patch.object(t,'same'),patch.object(t,'launch'), \
-                patch.object(t.os,'fstat',return_value=types.SimpleNamespace(st_mode=stat.S_IFBLK)), \
+        with patch.object(t,'_raw_device',return_value=simulated) as opened,patch.object(t,'_ensure_dismounted'),patch.object(t,'same'),patch.object(t,'launch'), \
                 patch.object(t,'_ms_boot_sha',hashlib.sha256(u).hexdigest()):
-            t._raw_boot(dict(disk='FAKE',size=size),p,q,u)
+            card=dict(disk='FAKE',size=size)
+            t._raw_boot(card,p,q,u)
+            self.assertEqual(opened.call_args_list,[call(card,'r+b')])
             self.assertEqual(simulated.getvalue()[466],162)
             self.assertEqual(simulated.getvalue()[512:1024],bytes(512))
             self.assertEqual(simulated.getvalue()[t.MIB:q['PartitionMapPartitionOffset']],b'?'*(7*t.MIB))

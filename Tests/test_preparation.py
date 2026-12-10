@@ -33,12 +33,11 @@ class Preparation(unittest.TestCase):
         self.assertEqual(m.getvalue(),b'z'*512)
 
     def test_native_prompt(self):
-        args=t._auth_command('/private/tmp/sdcard-example/pedido',{'disk':'disk3','size':128*10**9},'a'*48)
-        self.assertEqual(args[0],'/usr/bin/osascript')
-        self.assertIn('with administrator privileges',args[2])
-        self.assertNotIn('sudo',' '.join(args))
-        self.assertNotIn('Terminal',' '.join(args))
-        self.assertIn('disk3',args[-1])
+        prompt=t._batch_prompt([({'disk':'disk3','size':128*10**9},'a'*64)])
+        self.assertNotIn('sudo',prompt)
+        self.assertNotIn('Terminal',prompt)
+        self.assertIn('disk3',prompt)
+        self.assertIn(b'sys.openfile.readwrite./dev/rdisk3',t._authorization_rights(['disk3'],'mister'))
 
     def test_cancellation_before_reading(self):
         with tempfile.TemporaryDirectory() as s, patch.object(t,'select',return_value=({}, {}, [])), \

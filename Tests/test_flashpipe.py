@@ -30,10 +30,12 @@ class FlashPipe(unittest.TestCase):
     def run_transfer(self, corrupt=False, cancel_at=None, receiver_digest=None):
         def device(card, mode):
             self.opened.append(mode)
-            if corrupt and mode == 'rb':
+            return contextlib.nullcontext(self.memory)
+
+        def synchronize(*args):
+            if corrupt:
                 self.memory.seek(self.length - 1)
                 self.memory.write(b'!')
-            return contextlib.nullcontext(self.memory)
 
         def check():
             if cancel_at and self.events and self.events[-1]['phase'] == cancel_at:
@@ -54,7 +56,7 @@ class FlashPipe(unittest.TestCase):
 
         with a, a.makefile('rb') as stream, patch.object(t, '_raw_device', side_effect=device), \
                 patch.object(t, 'emit', side_effect=lambda kind, **kw: self.events.append(kw)), \
-                patch.object(t, '_ensure_dismounted') as guard, patch.object(t, 'launch') as sync, \
+                patch.object(t, '_ensure_dismounted') as guard, patch.object(t, 'launch', side_effect=synchronize) as sync, \
                 patch.object(t, 'checkpoint', side_effect=check):
             self.guard, self.sync = guard, sync
             thread = threading.Thread(target=helper)
@@ -69,7 +71,7 @@ class FlashPipe(unittest.TestCase):
     def test_round_trip_exact_length_and_progress(self):
         self.run_transfer()
         self.assertEqual(self.errors, [])
-        self.assertEqual(self.opened, ['r+b', 'rb'])
+        self.assertEqual(self.opened, ['r+b'])
         self.assertEqual(self.memory.getvalue(), self.payload + b'K' * 512)
         self.sync.assert_called_once_with('/bin/sync')
         self.assertGreaterEqual(self.guard.call_count, 5)
@@ -100,7 +102,7 @@ class FlashPipe(unittest.TestCase):
     def test_readback_mismatch(self):
         with self.assertRaisesRegex(ValueError, 'SHA-256 do cartão'):
             self.run_transfer(corrupt=True)
-        self.assertEqual(self.opened, ['r+b', 'rb'])
+        self.assertEqual(self.opened, ['r+b'])
 
     def test_source_changed_before_final_chunk(self):
         self.path.write_bytes(b'!' * self.length)
@@ -124,7 +126,7 @@ class FlashPipe(unittest.TestCase):
     def test_abort_while_verifying(self):
         with self.assertRaises(t.Cancelled):
             self.run_transfer(cancel_at='A verificar a imagem')
-        self.assertEqual(self.opened, ['r+b', 'rb'])
+        self.assertEqual(self.opened, ['r+b'])
         self.assertTrue(self.errors)
         self.assertLess(self.events[-1]['fraction'], .975)
 

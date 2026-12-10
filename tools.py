@@ -285,7 +285,6 @@ def clean_card(root, protected, guard, report):
 import contextlib
 import json
 import plistlib
-import shlex
 import signal
 import socket
 import struct
@@ -491,13 +490,11 @@ def _raw_boot(card,p,q,image):
     """Os únicos dados binários gravados fora do sistema de ficheiros são o U-Boot
     verificado, o ambiente vazio e um byte de tipo na tabela de partições."""
     same(card)
-    node='/dev/'+card['disk']
     offset,limit=geometry(q)
     require(hashlib.sha256(image).hexdigest()==_ms_boot_sha,'U-Boot incorreto.')
     image=image+bytes(-len(image)%512)
     require(len(image)<=limit<=20*MIB,'Partição de arranque inesperada.')
-    with open(node,'r+b',buffering=0) as f:
-        require(stat.S_ISBLK(os.fstat(f.fileno()).st_mode),'Esperava um dispositivo de blocos.')
+    with _raw_device(card,'r+b') as f:
         old=f.read(512)
         new=change_mbr(old,p,q,card['size'])
         same(card)
@@ -510,9 +507,9 @@ def _raw_boot(card,p,q,image):
         require(f.write(bytes(512))==512,'Erro ao limpar o ambiente U-Boot.')
         f.seek(0)
         require(f.write(new)==512,'MBR incompleto.')
-    launch('/bin/sync')
-    same(card)
-    with open(node,'rb',buffering=0) as f:
+        launch('/bin/sync')
+        _ensure_dismounted(card)
+        f.seek(0)
         require(f.read(1024)==new+bytes(512),'Erro na releitura do MBR.')
         f.seek(offset)
         require(f.read(len(image))==image,'Erro na releitura do U-Boot.')
@@ -571,10 +568,87 @@ def _ensure_dismounted(card):
     same(card)
     require(not _mounted(card['disk']),'O volume continua em uso. Fecha as janelas que estiverem a usá-lo.')
 
+def _authopen_fd(disk, writable, external):
+    """Recebe apenas o descritor do nó físico solicitado. A autorização vai pelo stdin."""
+    import fcntl
+    require(isinstance(disk,str) and re.fullmatch(r'disk[1-9][0-9]*',disk)
+            and type(writable) is bool and type(external) is bytes and len(external)==32,
+            'Pedido de autorização inválido.')
+    node='/dev/r'+disk
+    mode=os.O_RDWR if writable else os.O_RDONLY
+    args=['/usr/libexec/authopen','-stdoutpipe','-extauth','-o',str(mode),node]
+    def denied():
+        return PermissionError(errno.EPERM,'Operation not permitted',node)
+    def check(ok):
+        if not ok:
+            raise denied()
+    held=[]
+    try:
+        before=os.lstat(node)
+        check(stat.S_ISCHR(before.st_mode))
+        rx,tx=socket.socketpair(socket.AF_UNIX,socket.SOCK_STREAM)
+        with rx,tx:
+            proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=tx,stderr=subprocess.DEVNULL,
+                                  close_fds=True,cwd='/',env={'PATH':'/usr/bin:/bin:/usr/sbin:/sbin'})
+            try:
+                tx.close()
+                # O authopen envia um único descritor. Uma resposta maior que o
+                # buffer do socket fica sujeita ao mesmo limite de tempo.
+                proc.communicate(input=external,timeout=120)
+                check(proc.returncode==0)
+            finally:
+                if proc.poll() is None:
+                    with contextlib.suppress(OSError):
+                        proc.kill()
+                    proc.wait()
+                with contextlib.suppress(OSError):
+                    proc.stdin.close()
+            width=struct.calcsize('i')
+            rx.settimeout(2)
+            while True:
+                data,ancillary,flags,_=rx.recvmsg(64,socket.CMSG_SPACE(width*8))
+                valid=not flags & (socket.MSG_CTRUNC | socket.MSG_TRUNC)
+                for level,kind,payload in ancillary:
+                    if (level,kind)!=(socket.SOL_SOCKET,socket.SCM_RIGHTS):
+                        valid=False
+                        continue
+                    count=len(payload)//width
+                    held.extend(struct.unpack(str(count)+'i',payload[:count*width]))
+                    valid=valid and len(payload)==width
+                check(valid and len(held)<=1)
+                if not data:
+                    check(not ancillary and len(held)==1)
+                    break
+                check(len(held)==1 and len(ancillary)==1)
+                os.set_inheritable(held[0],False)
+        fd=held[0]
+        opened=os.fstat(fd)
+        after=os.lstat(node)
+        check(stat.S_ISCHR(opened.st_mode) and stat.S_ISCHR(after.st_mode)
+              and before.st_rdev==opened.st_rdev==after.st_rdev
+              and os.path.samestat(before,after) and os.path.samestat(opened,after))
+        flags=fcntl.fcntl(fd,fcntl.F_GETFL)
+        check((flags & os.O_ACCMODE)==mode and not flags & (os.O_APPEND|os.O_NONBLOCK)
+              and not os.get_inheritable(fd))
+        return held.pop()
+    except (OSError,subprocess.SubprocessError):
+        raise denied() from None
+    finally:
+        for fd in held:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+
+
 def _raw_device(card,mode):
     require(mode in ('rb','r+b'),'Modo de acesso desconhecido.')
     _ensure_dismounted(card)
-    f=open('/dev/r'+card['disk'],mode,buffering=0)
+    fd=_open_card_fd(card,mode=='r+b')
+    try:
+        f=os.fdopen(fd,mode,buffering=0)
+    except BaseException:
+        with contextlib.suppress(OSError): os.close(fd)
+        raise
     try:
         require(stat.S_ISCHR(os.fstat(f.fileno()).st_mode),'Esperava o dispositivo físico do cartão.')
         _ensure_dismounted(card)
@@ -592,31 +666,31 @@ def _helper_run(sock,stream,identity,disk):
     card=physical(disk)[0]
     require(token(card)==identity,'O leitor ou o cartão mudou.')
     confirm=lambda:_ensure_dismounted(card)
-    with _raw_device(card,'r+b') as probe:
-        require(len(probe.read(512))==512,'O cartão não permitiu a leitura do primeiro setor.')
-    _send(sock,ok='probe')
-    command=_receive(stream)
-    is_raw=purpose=='image'
-    if purpose=='format':
-        require(command=={'task':'format'},'A operação não foi confirmada.')
-    elif is_raw:
-        require(set(command)=={'task','length','digest'} and command['task']=='image','Imagem não confirmada.')
-        length,digest=command['length'],command['digest']
-        _flash_limits(card,length,digest)
-    else:
-        require(command=={'task':'full'},'A operação não foi confirmada.')
-        image=stream.read(515141)
-        require(len(image)==515141 and hashlib.sha256(image).hexdigest()==_ms_boot_sha,'Arranque inválido.')
-    def send_progress(phase,fraction,detail):
-        if purpose=='format':
-            fraction=.12+(fraction-.12)*(.80/.36)
-        _send(sock,phase=phase,fraction=fraction,detail=detail)
-        if getattr(_streaming,'ack',False):
-            require(_receive(stream)=={'task':'continue'},'Formatação interrompida.')
+    # O último close de um descritor de escrita pode voltar a montar o cartão.
+    # A sondagem, as verificações de identidade e as duas passagens partilham o descritor.
     with _raw_device(card,'r+b') as device:
+        require(len(device.read(512))==512,'O cartão não permitiu a leitura do primeiro setor.')
+        _send(sock,ok='probe')
+        command=_receive(stream)
+        is_raw=purpose=='image'
+        if purpose=='format':
+            require(command=={'task':'format'},'A operação não foi confirmada.')
+        elif is_raw:
+            require(set(command)=={'task','length','digest'} and command['task']=='image','Imagem não confirmada.')
+            length,digest=command['length'],command['digest']
+            _flash_limits(card,length,digest)
+        else:
+            require(command=={'task':'full'},'A operação não foi confirmada.')
+            image=stream.read(515141)
+            require(len(image)==515141 and hashlib.sha256(image).hexdigest()==_ms_boot_sha,'Arranque inválido.')
+        def send_progress(phase,fraction,detail):
+            if purpose=='format':
+                fraction=.12+(fraction-.12)*(.80/.36)
+            _send(sock,phase=phase,fraction=fraction,detail=detail)
+            if getattr(_streaming,'ack',False):
+                require(_receive(stream)=={'task':'continue'},'Formatação interrompida.')
         _surface_pass(device,card['size'],False,send_progress,confirm)
-    launch('/bin/sync')
-    with _raw_device(card,'rb') as device:
+        launch('/bin/sync')
         _surface_pass(device,card['size'],True,send_progress,confirm)
     _send(sock,ok='surface')
     if purpose=='format':
@@ -632,40 +706,6 @@ def _helper_run(sock,stream,identity,disk):
             and len(image)<=q['Size']<=20*MIB,'Geometria inesperada para o arranque.')
     _raw_boot(card,p,q,image)
     _send(sock,ok='boot')
-
-def _peer_uid(peer):
-    import ctypes
-    uid,gid=ctypes.c_uint(),ctypes.c_uint()
-    getpeereid=ctypes.CDLL(None).getpeereid
-    result=getpeereid(peer.fileno(),ctypes.byref(uid),ctypes.byref(gid))
-    require(result==0,'Não foi possível confirmar o serviço local.')
-    return uid.value
-
-
-# Uma autorização cobre apenas os destinos confirmados neste lote. O processo
-# de cada cartão recebe uma única identidade física e um canal independente.
-# Fixamos o SHA-256 ANTES da caixa de diálogo. O intérprete privilegiado só
-# executa os bytes que leu e validou, sem voltar a abrir a origem do programa.
-_BATCH_LOADER = """
-import hashlib, os, stat, sys
-path, sha, op = sys.argv[1:4]
-fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-with os.fdopen(fd, 'rb') as f:
-    if not stat.S_ISREG(os.fstat(fd).st_mode): raise SystemExit(70)
-    content = f.read(1048577)
-if len(content) > 1048576 or hashlib.sha256(content).hexdigest() != sha:
-    raise SystemExit(71)
-scope = dict(__name__='_mister_helper', __file__=path, _batch_verified_sha=sha)
-exec(compile(content, path, 'exec'), scope)
-if op == 'boot-batch': scope['_batch_client'](*sys.argv[4:])
-elif op == 'boot-member': scope['_batch_member'](*sys.argv[4:])
-else: raise SystemExit(72)
-"""
-
-
-def _batch_program(path, digest):
-    return ['/usr/bin/python3', '-I', '-S', '-B', '-c', _BATCH_LOADER, path, digest]
-
 
 def _batch_validate(jobs):
     require(isinstance(jobs, list) and 1 <= len(jobs) <= 8, 'Seleciona entre um e oito cartões.')
@@ -683,24 +723,12 @@ def _batch_validate(jobs):
         nonces.add(nonce)
 
 
-def _batch_owner(path, uid):
-    require(sys.platform == 'darwin' and os.geteuid() == 0, 'É necessária autorização local do macOS.')
-    require(re.fullmatch(r'/private/tmp/sdcard-[a-z0-9_]+/pedido', path)
-            and re.fullmatch(r'[1-9][0-9]{0,9}', uid), 'Pedido local inválido.')
-    parent = os.lstat(os.path.dirname(path))
-    endpoint = os.lstat(path)
-    require(stat.S_ISDIR(parent.st_mode) and stat.S_ISSOCK(endpoint.st_mode)
-            and parent.st_uid == endpoint.st_uid == int(uid)
-            and not (parent.st_mode & 0o077 or endpoint.st_mode & 0o077),
-            'O pedido não pertence à aplicação.')
-
-
 def _access_helper(sock, stream, identity, disk):
     """Teste limitado ao primeiro setor. A resposta nunca contém bytes do cartão."""
     require(_receive(stream) == {'task':'access'}, 'Operação inicial inválida.')
     card = physical(disk)[0]
     require(token(card) == identity, 'O leitor ou o cartão mudou.')
-    fd = os.open('/dev/r'+disk, os.O_RDONLY | os.O_NOFOLLOW)
+    fd = _open_card_fd(card,False)
     try:
         require(stat.S_ISCHR(os.fstat(fd).st_mode), 'Esperava o dispositivo físico do cartão.')
         same(card)
@@ -711,78 +739,8 @@ def _access_helper(sock, stream, identity, disk):
     _send(sock,ok='access')
 
 
-def _batch_member(path, uid, disk, identity, nonce, purpose='mister'):
+def _batch_prompt(items,purpose='mister'):
     require(purpose in ('mister','image','backup','access','format'),'Modo inválido.')
-    _streaming.purpose=purpose
-    _batch_validate([[disk, identity, nonce]])
-    _batch_owner(path, uid)
-    with socket.socket(socket.AF_UNIX) as sock:
-        sock.settimeout(10)
-        sock.connect(path)
-        require(_peer_uid(sock) == int(uid), 'O proprietário do pedido mudou.')
-        try:
-            _send(sock, hello=nonce, disk=disk)
-            sock.settimeout(21600)
-            with sock.makefile('rb') as stream:
-                _streaming.ack = True
-                if purpose == 'access':
-                    _access_helper(sock, stream, identity, disk)
-                elif purpose == 'backup':
-                    backup_helper(sock, stream, identity, disk)
-                else:
-                    _helper_run(sock, stream, identity, disk)
-        except (BrokenPipeError, ConnectionResetError):
-            return
-        except Exception as exc:
-            with contextlib.suppress(OSError):
-                _send(sock, error=str(exc)[:600])
-
-
-def _batch_client(path, uid, requests_json, purpose='mister'):
-    require(purpose in ('mister','image','backup','access','format'),'Modo inválido.')
-    _batch_owner(path, uid)
-    require(len(requests_json) <= 2048, 'Pedido de autorização demasiado longo.')
-    jobs = json.loads(requests_json)
-    _batch_validate(jobs)
-    require(purpose not in ('access','format') or len(jobs)==1,'Pedido de autorização inválido.')
-    digest = globals().get('_batch_verified_sha', '')
-    require(re.fullmatch('[0-9a-f]{64}', digest), 'Auxiliar por validar.')
-    program = _batch_program(__file__, digest)
-    workers = []
-    try:
-        for job in jobs:
-            workers.append(subprocess.Popen(program + ['boot-member', path, uid] + job + [purpose], cwd='/',
-                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                            stderr=subprocess.DEVNULL, close_fds=True))
-    except Exception:
-        # Sem todos os canais, a aplicação ainda não pode iniciar qualquer escrita.
-        for worker in workers:
-            with contextlib.suppress(OSError):
-                worker.terminate()
-        raise
-    for worker in workers:
-        worker.wait()
-
-
-def _batch_command(path, items, jobs, purpose='mister'):
-    # Nenhum nome do sistema de ficheiros de origem ou rótulo de volume entra no comando.
-    _batch_validate(jobs)
-    require([(card['disk'], token(card)) for card, cid in items] == [(d, i) for d, i, n in jobs],
-            'A seleção mudou antes da autorização.')
-    exe = Path(__file__).resolve(strict=True)
-    with _ms_open(exe) as f:
-        data = f.read(1048577)
-    require(0 < len(data) <= 1048576, 'Motor de instalação inválido.')
-    digest = hashlib.sha256(data).hexdigest()
-    require(digest == globals().get('_startup_digest',digest),'O motor mudou. Fecha a aplicação e consulta o projeto.')
-    args = _batch_program(str(exe), digest)
-    args.extend(['boot-batch', path, str(os.getuid()), json.dumps(jobs, separators=(',', ':'))])
-    require(purpose in ('mister','image','backup','access','format'),'Modo inválido.')
-    if purpose!='mister': args.append(purpose)
-    script = ('on run argv\n'
-              'with timeout of 86400 seconds\n'
-              'do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges\n'
-              'end timeout\nend run')
     targets = ' · '.join(card['disk'] + ' (' + csize(card['size']) + ')' for card, cid in items)
     prompt = ('MiSTer SDCard Studio · ' + ('1 cartão' if len(items) == 1 else str(len(items)) + ' cartões') +
               '\n' + targets + '\nAutoriza a formatação completa e a instalação do arranque. Todos os dados serão apagados.')
@@ -820,82 +778,134 @@ def _batch_command(path, items, jobs, purpose='mister'):
             'es':'Comprobar el acceso al primer sector. Solo lectura, sin desmontar ni escribir.',
             'fr':'Tester l’accès au premier secteur. Lecture seule, sans démontage ni écriture.'}
         prompt='MiSTer SDCard Studio · '+targets+'\n'+notices.get(language,notices['en'])
-    return ['/usr/bin/osascript', '-e', script, shlex.join(args), prompt]
+    return prompt
 
 
-def _batch_accept(server, auth, expected, stack, abort):
-    sessions = {}
-    start = time.monotonic()
-    while len(sessions) < len(expected):
-        require(not abort(), 'Autorização cancelada. Nenhum cartão foi alterado.')
-        if auth.poll() is not None:
-            msg = auth.stderr.read().decode('utf8', 'replace').casefold()
-            if '-128' in msg or 'canceled' in msg or 'cancelled' in msg:
-                raise ValueError('Autorização cancelada. Nenhum cartão foi alterado.')
-            raise ValueError('Não foi possível iniciar todos os auxiliares. Nenhum cartão foi alterado.')
-        require(time.monotonic() - start < 240, 'O pedido de autorização expirou. Nenhum cartão foi alterado.')
-        try:
-            peer, _ = server.accept()
-        except socket.timeout:
-            continue
-        stack.enter_context(peer)
-        peer.settimeout(5)
-        require(_peer_uid(peer) == 0, 'Falta a autorização do sistema.')
-        stream = stack.enter_context(peer.makefile('rb'))
-        hello = _receive(stream)
-        disk = hello.get('disk')
-        require(isinstance(disk, str) and disk in expected and disk not in sessions
-                and hello == {'hello': expected[disk], 'disk': disk}, 'Identidade do auxiliar inválida.')
-        peer.settimeout(180)
-        sessions[disk] = (peer, stream)
-    require(not abort(), 'Autorização cancelada. Nenhum cartão foi alterado.')
-    return sessions
+def _authorization_rights(disks,purpose):
+    require(purpose in ('access','backup','mister','image','format') and 1<=len(disks)<=8 and
+            all(isinstance(d,str) and re.fullmatch(r'disk[1-9][0-9]*',d) for d in disks)
+            and len(set(disks))==len(disks) and (len(disks)==1 or purpose in ('image','mister')),
+            'Pedido de autorização inválido.')
+    modes=('readonly',) if purpose in ('access','backup') else ('readwrite','readonly')
+    return [('sys.openfile.'+mode+'./dev/r'+disk).encode('ascii') for disk in disks for mode in modes]
 
 
 @contextlib.contextmanager
-def authorize_batch(items, notify, abort, purpose='mister'):
+def _mac_authorization(disks,purpose,prompt):
+    """Pede direitos de abertura por dispositivo. Nunca executa o motor como administrador."""
+    import ctypes as c
+    names=_authorization_rights(disks,purpose)
+    require(sys.platform=='darwin' and os.geteuid()!=0,'É necessária autorização local do macOS.')
+    class Item(c.Structure):
+        _fields_=[('name',c.c_char_p),('length',c.c_size_t),('value',c.c_void_p),('flags',c.c_uint32)]
+    class Items(c.Structure):
+        _fields_=[('count',c.c_uint32),('items',c.POINTER(Item))]
+    security=c.CDLL('/System/Library/Frameworks/Security.framework/Security')
+    security.AuthorizationCreate.argtypes=[c.POINTER(Items),c.POINTER(Items),c.c_uint32,c.POINTER(c.c_void_p)]
+    security.AuthorizationMakeExternalForm.argtypes=[c.c_void_p,c.c_void_p]
+    security.AuthorizationFree.argtypes=[c.c_void_p,c.c_uint32]
+    for fn in (security.AuthorizationCreate,security.AuthorizationMakeExternalForm,security.AuthorizationFree):
+        fn.restype=c.c_int32
+    values=(Item*len(names))(*(Item(k,0,None,0) for k in names))
+    rights=Items(len(names),values)
+    text=c.create_string_buffer(prompt.encode('utf-8'))
+    note=Item(b'prompt',len(text.value),c.cast(text,c.c_void_p),0)
+    environment=Items(1,c.pointer(note))
+    ref=c.c_void_p()
+    external=(c.c_ubyte*32)()
+    # InteractionAllowed | ExtendRights | PreAuthorize. Authorization.h
+    result=security.AuthorizationCreate(c.byref(rights),c.byref(environment),1|2|16,c.byref(ref))
+    try:
+        if result==-60006:
+            raise ValueError('Autorização cancelada. Nenhum cartão foi alterado.')
+        require(result==0 and ref.value,'Falta a autorização do sistema.')
+        require(security.AuthorizationMakeExternalForm(ref,c.byref(external))==0,'Falta a autorização do sistema.')
+        yield bytes(external)
+    finally:
+        c.memset(c.byref(external),0,32)
+        if ref.value:
+            security.AuthorizationFree(ref,8)  # kAuthorizationFlagDestroyRights
+
+
+def _open_card_fd(card,writable):
+    grant=getattr(_streaming,'grant',None)
+    require(isinstance(grant,tuple) and len(grant)==4 and type(writable) is bool,'Falta a autorização do sistema.')
+    disk,identity,purpose,external=grant
+    require(purpose in ('access','backup','image','mister','format') and card['disk']==disk and
+            identity==token(card) and (not writable or (purpose in ('image','mister','format') and not card.get('readOnly'))),
+            'Pedido de autorização inválido.')
+    return _authopen_fd(disk,writable,external)
+
+
+def _local_member(sock,disk,identity,purpose,external):
+    # Um canal anónimo por cartão, sem socket no sistema de ficheiros nem servidor privilegiado.
+    _streaming.purpose=purpose
+    _streaming.ack=True
+    _streaming.grant=(disk,identity,purpose,external)
+    try:
+        with sock:
+            try:
+                sock.settimeout(21600)
+                with sock.makefile('rb') as stream:
+                    if purpose=='access':
+                        _access_helper(sock,stream,identity,disk)
+                    elif purpose=='backup':
+                        backup_helper(sock,stream,identity,disk)
+                    else:
+                        _helper_run(sock,stream,identity,disk)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception as exc:
+                with contextlib.suppress(OSError):
+                    _send(sock,error=str(exc)[:600])
+    finally:
+        _streaming.grant=None
+        _streaming.ack=False
+        _streaming.purpose=None
+
+
+@contextlib.contextmanager
+def authorize_batch(items,notify,abort,purpose='mister'):
     import secrets
-    items = list(items)
-    jobs = [[card['disk'], token(card), secrets.token_hex(24)] for card, cid in items]
+    items=list(items)
+    jobs=[[card['disk'],token(card),secrets.token_hex(24)] for card,cid in items]
     _batch_validate(jobs)
+    disks=[job[0] for job in jobs]
+    _authorization_rights(disks,purpose)
+    prompt=_batch_prompt(items,purpose)
     select_device=select_backup if purpose=='backup' else select
-    for card, cid in items:
-        require(not abort(), 'Autorização cancelada. Nenhum cartão foi alterado.')
-        require(select_device(card['disk'], cid)[0] == card, 'O cartão ou o leitor mudou antes da autorização.')
-    expected = {disk: nonce for disk, identity, nonce in jobs}
-    with tempfile.TemporaryDirectory(prefix='sdcard-', dir='/private/tmp') as tmp, socket.socket(socket.AF_UNIX) as server:
-        path = str(Path(tmp) / 'pedido')
-        server.bind(path)
-        os.chmod(path, 0o600)
-        server.listen(len(items))
-        server.settimeout(.2)
-        notify('A aguardar autorização', -1, 'Confirma a leitura do cartão no macOS.' if purpose in ('backup','access') else 'Confirma os destinos no pedido do macOS.')
-        require(not abort(), 'Autorização cancelada. Nenhum cartão foi alterado.')
-        auth = subprocess.Popen(_batch_command(path, items, jobs, purpose), cwd='/', stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, close_fds=True)
+    def verify():
+        for card,cid in items:
+            require(not abort(),'Autorização cancelada. Nenhum cartão foi alterado.')
+            require(select_device(card['disk'],cid)[0]==card,'O cartão ou o leitor mudou antes da autorização.')
+    verify()
+    notify('A aguardar autorização',-1,'Confirma a leitura do cartão no macOS.' if purpose in ('backup','access') else 'Confirma os destinos no pedido do macOS.')
+    require(not abort(),'Autorização cancelada. Nenhum cartão foi alterado.')
+    with _mac_authorization(disks,purpose,prompt) as external:
+        verify()
+        sessions={}
+        threads=[]
         try:
             with contextlib.ExitStack() as stack:
-                sessions = _batch_accept(server, auth, expected, stack, abort)
-                server.close()
-                os.unlink(path)
-                notify('Autorização confirmada', .01, 'Acesso ao cartão só para leitura.' if purpose in ('backup','access') else 'Acesso limitado aos destinos confirmados nesta operação.')
-                # install_boot volta a validar o cartão individualmente antes da desmontagem.
+                for disk,identity,_ in jobs:
+                    peer,local=socket.socketpair(socket.AF_UNIX,socket.SOCK_STREAM)
+                    stack.enter_context(peer)
+                    try:
+                        peer.settimeout(21600)
+                        sessions[disk]=(peer,stack.enter_context(peer.makefile('rb')))
+                        worker=threading.Thread(target=_local_member,args=(local,disk,identity,purpose,external),daemon=True)
+                        worker.start()
+                        threads.append(worker)
+                    except BaseException:
+                        local.close()
+                        raise
+                require(not abort(),'Autorização cancelada. Nenhum cartão foi alterado.')
+                notify('Autorização confirmada',.01,'Acesso ao cartão só para leitura.' if purpose in ('backup','access') else 'Acesso limitado aos destinos confirmados nesta operação.')
                 yield sessions
         finally:
-            # Os canais fecham antes de aguardarmos pelo fim dos auxiliares.
-            try:
-                auth.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                with contextlib.suppress(OSError):
-                    auth.terminate()
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    auth.wait(timeout=2)
-            auth.stderr.close()
+            for worker in threads:
+                worker.join()
 
-
-# Adaptador para os ensaios da versão 1. A interface usa sempre o coordenador de lotes.
-def _auth_command(sock,card,nonce):
-    return _batch_command(sock,[(card,None)],[[card['disk'],token(card),nonce]])
 
 @contextlib.contextmanager
 def authorize(card,cid):
@@ -1027,7 +1037,9 @@ def install_boot(card,cid,image,session,raw=None):
         flash_sender(peer,stream,path,length,digest)
         checkpoint()
         report('A ejetar o cartão',.995,'Imagem confirmada por releitura · SHA-256 '+digest)
-        _ensure_dismounted(card)
+        # Ao fechar a imagem verificada, o macOS pode reconhecer e montar o volume.
+        # O eject normal pede ao sistema para o desmontar. Nunca forçar.
+        same(card)
         launch(DU,'eject',disk)
         emit('done',phase='Imagem verificada e ejetada',fraction=1,bytes=length,
              detail=csize(length)+' · SHA-256 '+digest+' · Já podes retirar o cartão.')
@@ -2205,10 +2217,10 @@ def flash_receiver(sock, stream, card, length, digest):
     """Só escreve no cartão autorizado e exige releitura integral da zona gravada."""
     _flash_bounds(length, digest, card['size'])
     _ensure_dismounted(card)
-    for reading in (False, True):
-        offset = 0
-        checksum = hashlib.sha256()
-        with _raw_device(card, 'rb' if reading else 'r+b') as device:
+    with _raw_device(card,'r+b') as device:
+        for reading in (False, True):
+            offset = 0
+            checksum = hashlib.sha256()
             device.seek(0)
             _ensure_dismounted(card)
             last_check = time.monotonic()
@@ -2235,11 +2247,11 @@ def flash_receiver(sock, stream, card, length, digest):
                     require(device.write(block) == count, 'Escrita incompleta no setor ' + str(offset // 512) + '.')
                 offset += count
             _ensure_dismounted(card)
-        if not reading:
-            _send(sock, write=length)
-            require(_receive(stream) == {'task': 'sync'}, 'Sincronização interrompida.')
-            launch('/bin/sync')
-        _ensure_dismounted(card)
+            if not reading:
+                _send(sock, write=length)
+                require(_receive(stream) == {'task': 'sync'}, 'Sincronização interrompida.')
+                launch('/bin/sync')
+            _ensure_dismounted(card)
     _send(sock, ok='flash', length=length, sha256=digest)
 
 
@@ -2275,7 +2287,7 @@ def _backup_guard(card):
 @contextlib.contextmanager
 def _backup_device(card):
     _backup_guard(card)
-    fd = os.open('/dev/r' + card['disk'], os.O_RDONLY | os.O_NOFOLLOW)
+    fd = _open_card_fd(card,False)
     try:
         require(stat.S_ISCHR(os.fstat(fd).st_mode), 'Esperava o dispositivo físico do cartão.')
         _backup_guard(card)

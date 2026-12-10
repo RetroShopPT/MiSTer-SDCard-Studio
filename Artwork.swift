@@ -181,13 +181,25 @@ private let spectrumInk: [Color] = [
     Color(red:0.79,green:0.51,blue:1)
 ]
 
+extension Lane {
+    // The access probe reports 0.11. The first surface-write event starts at 0.12.
+    // Preserve the last known progress once formatting or backup reading has begun.
+    var failedBeforeTransfer: Bool {
+        guard state == "error" else { return false }
+        if accessTest { return true }
+        if backup { return fraction < 0.03 }
+        return write && fraction < 0.12
+    }
+}
+
 struct SpectrumBlocks: View {
     let lane: Lane?
     let compact: Bool
     var body: some View {
-        let count = max(0,min(100,lane?.pct ?? 0))
+        let preflightFailure = lane?.failedBeforeTransfer == true
+        let count = preflightFailure ? 0 : max(0,min(100,lane?.pct ?? 0))
         let complete = lane?.good == true
-        let stopped = lane?.state == "error" || lane?.state == "cancelled"
+        let stopped = !preflightFailure && (lane?.state == "error" || lane?.state == "cancelled")
         return Canvas { ctx,size in
             let gap: CGFloat = compact ? 1 : 2
             let gutter: CGFloat = compact ? 2 : 5

@@ -27,17 +27,7 @@ struct StudioView: View {
                 TodayView(history:model.history) { history=true }
             }.padding(.horizontal,24).padding(.vertical,12)
             Divider()
-            if !model.error.isEmpty {
-                HStack(alignment:.firstTextBaseline) {
-                    Label(model.error,systemImage:"exclamationmark.triangle.fill").foregroundStyle(.red)
-                        .textSelection(.enabled).lineLimit(4).fixedSize(horizontal:false,vertical:true).help(model.error)
-                    Spacer(minLength:4)
-                    if model.error.contains(L("O macOS bloqueou o acesso direto ao cartão.")) {
-                        Button(L("Permissões…")) { accessHelp=true }.fixedSize()
-                    }
-                    Button { model.error="" } label: { Image(systemName:"xmark") }.buttonStyle(.plain).accessibilityLabel(L("Fechar aviso"))
-                }.padding(.horizontal,24).padding(.top,12)
-            }
+            if !model.error.isEmpty { errorBanner }
             GeometryReader { proxy in
                 ScrollView {
                     VStack(alignment:.leading,spacing:13) {
@@ -56,8 +46,11 @@ struct StudioView: View {
                         }
                         journal(height:logHeight(proxy.size.height))
                     }.padding(.horizontal,24).padding(.vertical,15)
+                        .frame(width:proxy.size.width,alignment:.topLeading)
                 }
-            }
+                .frame(width:proxy.size.width,height:proxy.size.height,alignment:.top)
+                .clipped()
+            }.clipped()
             Divider()
             if clone { cloneControls }
             else if backup { backupControls }
@@ -83,6 +76,28 @@ struct StudioView: View {
                 Text(lane.write ? L("O cartão poderá ficar incompleto. Aguarda que a operação pare antes de mexer no leitor. Os outros cartões continuam.") : L("O cartão fica intacto. As restantes operações continuam."))
             }
         }
+    }
+    private var errorBanner: some View {
+        let key = "O macOS bloqueou o acesso direto ao cartão."
+        let blocked = ([key] + (StudioLanguage.all[key] ?? [])).contains { model.error.contains($0) }
+        return HStack(alignment:.center,spacing:12) {
+            Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.red)
+            Text(model.error)
+                .textSelection(.enabled).lineLimit(3).fixedSize(horizontal:false,vertical:true)
+                .frame(maxWidth:.infinity,alignment:.leading).help(model.error)
+            if blocked {
+                Button(L("Permissões…")) { accessHelp=true }.fixedSize()
+            }
+            Button { model.error="" } label: {
+                Image(systemName:"xmark.circle.fill").font(.system(size:16)).foregroundStyle(.secondary)
+            }.buttonStyle(.plain).accessibilityLabel(L("Fechar aviso"))
+        }
+        .padding(.horizontal,24).padding(.vertical,11)
+        .frame(maxWidth:.infinity,minHeight:46)
+        .background(Color.red.opacity(0.075))
+        .background(Color(nsColor:.windowBackgroundColor).opacity(1))
+        .overlay(alignment:.bottom) { Divider() }
+        .fixedSize(horizontal:false,vertical:true).layoutPriority(1).zIndex(1)
     }
     @ViewBuilder private var sourceControls: some View {
         SourcePanel(model:model)
@@ -284,10 +299,11 @@ private struct AccessHelpView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
             Label(L("Acesso ao cartão SD"),systemImage:"lock.shield").font(.title2.bold())
-            Text(L("A autorização de administrador e as permissões de privacidade são independentes."))
             Text(L("Em Privacidade e Segurança, verifica se o MiSTer SDCard Studio pode aceder a volumes amovíveis em Ficheiros e pastas."))
-            Text(L("Se o macOS continuar a bloquear a leitura direta, revê o Acesso total ao disco. Este acesso é amplo. Concede-o apenas à aplicação se confiares nela."))
-            Text(L("Aguarda o fim das operações, reabre a app e escolhe Um cartão → Testar acesso. O teste só verifica a leitura."))
+            Text(L("O acesso a uma pasta permite abrir os seus ficheiros. Para aceder diretamente aos setores do cartão, a app usa o utilitário authopen do macOS. A autorização do sistema é independente das permissões de privacidade."))
+            Text(L("Se só vires pastas ou se o bloqueio continuar, revê o Acesso total ao disco. É uma permissão ampla. Se confiares na app, concede-a apenas ao MiSTer SDCard Studio."))
+            Label(L("Aguarda o fim das operações, reabre a app e escolhe Um cartão → Testar acesso. O teste só verifica a leitura."),systemImage:"checkmark.shield")
+                .font(.callout.weight(.medium)).studioPanel(spacing:11)
             HStack {
                 Button(L("Mostrar app no Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
@@ -300,6 +316,6 @@ private struct AccessHelpView: View {
                 Spacer()
                 Button("OK") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.fixedSize(horizontal:false,vertical:true).padding(24).frame(width:545)
+        }.fixedSize(horizontal:false,vertical:true).padding(24).frame(width:570)
     }
 }

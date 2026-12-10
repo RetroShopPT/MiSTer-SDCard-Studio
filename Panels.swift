@@ -237,7 +237,7 @@ struct LanePanel: View {
             names = [L("Autorização"),L("Origem"),L("Formatação"),L("Arranque"),L("Cópia"),L("Verificação"),L("Limpeza")]
             step = lane.step
         }
-        return SpectrumStages(names:names,step:step,lane:lane)
+        return SpectrumStages(names:names,step:lane.failedBeforeTransfer ? 0 : step,lane:lane)
     }
 }
 
@@ -460,7 +460,7 @@ private struct CloneProgress: View {
     let hasPair: Bool
     let stop: (Lane) -> Void
     private var pct: Int {
-        guard let lane, lane.fraction >= 0 else { return 0 }
+        guard let lane, !lane.failedBeforeTransfer, lane.fraction >= 0 else { return 0 }
         return lane.good ? 100 : min(99,Int(min(1,lane.fraction)*100))
     }
     private var status: String {
@@ -484,7 +484,7 @@ private struct CloneProgress: View {
                         .help(L("Cancelar operação")).accessibilityLabel(L("Cancelar operação"))
                 }
                 Text(stage).font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
-                Text((lane?.fraction ?? 0) < 0 ? "…" : String(pct)+"%")
+                Text((lane?.fraction ?? 0) < 0 && lane?.failedBeforeTransfer != true ? "…" : String(pct)+"%")
                     .font(.system(size:20,weight:.bold,design:.rounded)).monospacedDigit().fixedSize()
             }
             SpectrumBlocks(lane:lane,compact:false)

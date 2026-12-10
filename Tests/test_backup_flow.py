@@ -6,7 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shlex
 import socket
 import tempfile
 import threading
@@ -148,12 +147,11 @@ class BackupFlow(unittest.TestCase):
     def test_prompt_scope_and_language(self):
         for lang,word in [('pt','só de leitura'),('en','read-only'),('es','solo lectura'),('fr','lecture seule')]:
             with patch.object(t._streaming,'language',lang,create=True):
-                command=t._batch_command('/private/tmp/sdcard-test/pedido',[(self.card,self.cid)],
-                        [['disk9',t.token(self.card),'1'*48]],'backup')
-            self.assertEqual(shlex.split(command[-2])[-1],'backup')
-            self.assertIn(word,command[-1])
-            self.assertIn('disk9',command[-1])
-            self.assertNotIn(self.dir.name,command[-2])
+                prompt=t._batch_prompt([(self.card,self.cid)],'backup')
+            self.assertIn(word,prompt)
+            self.assertIn('disk9',prompt)
+            self.assertNotIn(self.dir.name,prompt)
+            self.assertNotIn(self.cid,prompt)
 
     def test_no_write_payload_or_concurrent_request_accepted(self):
         for overrides in (dict(items=[]),dict(items=[self.row,self.row]),dict(approved='APAGAR'),

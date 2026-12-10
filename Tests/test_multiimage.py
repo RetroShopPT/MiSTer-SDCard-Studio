@@ -20,12 +20,17 @@ class MultiImage(TestCase):
         def device(c,mode):
             fd=media[c['disk']]
             fd.seek(0)
-            if mode=='rb' and fd.getvalue()[:512]==payload[:512]:
+            t._streaming.test_device=c
+            yield fd
+        def synchronize(*args):
+            if args!=('/bin/sync',): return
+            c=t._streaming.test_device
+            fd=media[c['disk']]
+            if fd.getvalue()[:512]==payload[:512]:
                 all_four.wait()
                 if c==cards[1]:
-                    fd.write(b'!')
                     fd.seek(0)
-            yield fd
+                    fd.write(b'!')
         def helper(s,c):
             t._streaming.purpose='image'
             t._streaming.ack=True
@@ -64,7 +69,7 @@ class MultiImage(TestCase):
             mock('authorize_batch',auth)
             mock('install',side_effect=AssertionError('Não instalar ficheiros em imagens'))
             stack.enter_context(patch.object(t.subprocess,'Popen',side_effect=AssertionError('Processo externo')))
-            command=mock('launch')
+            command=mock('launch',side_effect=synchronize)
             extract=mock('prepare_image',wraps=t.prepare_image)
             service=t.Studio()
             stack.callback(service.close)

@@ -3,7 +3,6 @@ import contextlib
 import io
 import json
 import plistlib
-import shlex
 import socket
 import threading
 import tempfile
@@ -43,13 +42,14 @@ class FormatChecks(unittest.TestCase):
         def raw(card,mode):
             self.assertEqual(card,self.card)
             self.assertFalse(self.mounted)
-            if mode=='rb' and self.corrupt:
-                self.device.seek(0)
-                self.device.write(b'x')
             return contextlib.nullcontext(self.device)
 
         def launch(*args):
-            if args==('/bin/sync',): return b''
+            if args==('/bin/sync',):
+                if self.corrupt:
+                    self.device.seek(0)
+                    self.device.write(b'x')
+                return b''
             self.assertEqual(args[0],t.DU)
             self.calls.append(args[1:])
             if args[1:]==('unmountDisk','disk7'): self.mounted=False
@@ -125,9 +125,30 @@ class FormatChecks(unittest.TestCase):
         self.assertEqual(self.events[-1][1]['bytes'],0)
         self.assertEqual([a[0] for a in self.calls],
                          ['unmountDisk','partitionDisk','list','verifyVolume','list','eject'])
-        self.assertEqual([a.args[1] for a in self.raw.call_args_list],['r+b','r+b','rb'])
+        self.assertEqual([a.args[1] for a in self.raw.call_args_list],['r+b'])
         progress=[kw['fraction'] for _,kw in self.events]
         self.assertEqual(progress,sorted(progress))
+
+    def test_probe_never_releases_writable_device_before_zeroing(self):
+        @contextlib.contextmanager
+        def guarded_open(card,mode):
+            self.assertFalse(self.mounted)
+            yield self.device
+            # A libertação com a tabela original intacta provoca automontagem.
+            if self.device.getvalue()[:512]==self.data[:512]:
+                self.mounted=True
+        self.raw.side_effect=guarded_open
+        self.submit('done')
+        self.assertEqual(self.raw.call_count,1)
+
+    def test_mounted_before_first_write_is_refused(self):
+        @contextlib.contextmanager
+        def remounted(card,mode):
+            self.mounted=True
+            yield self.device
+        self.raw.side_effect=remounted
+        self.submit('error')
+        self.assertEqual(self.device.getvalue(),self.data)
 
     def test_reject_non_confirmed_packets(self):
         missing=dict(self.request)
@@ -235,13 +256,12 @@ class FormatChecks(unittest.TestCase):
         self.assertIn(('verifyVolume','disk7s1'),self.calls)
 
     def test_prompt(self):
-        path='/private/tmp/sdcard-test/pedido'
-        jobs=[['disk7',t.token(self.card),'a'*48]]
         for lang,notice in [('pt','Apagar'),('en','Erase'),('fr','Effacer'),('es','Borrar')]:
             with patch.object(t._streaming,'language',lang,create=True):
-                args=t._batch_command(path,[(self.card,self.cid)],jobs,'format')
-                self.assertEqual(shlex.split(args[-2])[-1],'format')
-                self.assertIn(notice,args[-1])
-                self.assertIn('MISTER_SD',args[-1])
+                prompt=t._batch_prompt([(self.card,self.cid)],'format')
+                self.assertIn(notice,prompt)
+                self.assertIn('MISTER_SD',prompt)
+                self.assertIn('disk7',prompt)
+                self.assertNotIn(self.cid,prompt)
         with self.assertRaises(ValueError):
-            t._batch_command(path,[(self.card,self.cid)],jobs,'invalid')
+            t._batch_prompt([(self.card,self.cid)],'invalid')

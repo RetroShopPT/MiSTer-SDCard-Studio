@@ -4,7 +4,6 @@ import errno
 import io
 import json
 import os
-import shlex
 import stat
 import unittest
 from unittest.mock import Mock, patch
@@ -21,7 +20,7 @@ class AccessChecks(unittest.TestCase):
         self.row=dict(disk='disk7',cid=self.cid)
         self.request=dict(op='testAccess',language='pt',job='job7',items=[self.row])
         self.device=Mock(wraps=os, O_RDONLY=os.O_RDONLY, O_NOFOLLOW=os.O_NOFOLLOW)
-        self.device.open.return_value=77
+        self.opener=stack.enter_context(patch.object(t,'_open_card_fd',return_value=77))
         self.device.close.return_value=None
         self.device.fstat.return_value=Mock(st_mode=stat.S_IFCHR)
         self.device.read.return_value=b'x'*512
@@ -43,7 +42,8 @@ class AccessChecks(unittest.TestCase):
 
     def test_read_only_one_sector_no_bytes_sent(self):
         self.helper()
-        self.device.open.assert_called_once_with('/dev/rdisk7',os.O_RDONLY|os.O_NOFOLLOW)
+        self.opener.assert_called_once_with(self.card,False)
+        self.device.open.assert_not_called()
         self.device.read.assert_called_once_with(77,512)
         self.device.close.assert_called_once_with(77)
         self.assertEqual(self.hw.call_count,3)
@@ -52,6 +52,7 @@ class AccessChecks(unittest.TestCase):
     def test_refuse_install_commands(self):
         for task in ('full','image','boot','probe','backup'):
             with self.assertRaises(ValueError): self.helper(task)
+        self.opener.assert_not_called()
         self.device.open.assert_not_called()
 
     def test_short_read_and_card_change(self):
@@ -64,20 +65,19 @@ class AccessChecks(unittest.TestCase):
         self.sender.sendall.assert_not_called()
 
     def test_permission_denied_keeps_device_name(self):
-        self.device.open.side_effect=PermissionError(errno.EPERM,'Operation not permitted','/dev/rdisk7')
+        self.opener.side_effect=PermissionError(errno.EPERM,'Operation not permitted','/dev/rdisk7')
         with self.assertRaisesRegex(PermissionError,r'Errno 1.*rdisk7'): self.helper()
         self.device.read.assert_not_called()
         self.sender.sendall.assert_not_called()
 
     def test_localized_access_prompt(self):
-        jobs=[['disk7',t.token(self.card),'a'*48]]
         with patch.object(t,'os',os):
             for lang,notice in [('pt','Apenas leitura'),('en','Read only'),('es','Solo lectura'),('fr','Lecture seule')]:
                 with patch.object(t._streaming,'language',lang,create=True):
-                    args=t._batch_command('/tmp/fake',[(self.card,self.cid)],jobs,'access')
-                    self.assertIn(notice,args[-1])
-                    self.assertEqual(shlex.split(args[-2])[-1],'access')
-                    self.assertIn('disk7',args[-1])
+                    prompt=t._batch_prompt([(self.card,self.cid)],'access')
+                    self.assertIn(notice,prompt)
+                    self.assertIn('disk7',prompt)
+                    self.assertNotIn(self.cid,prompt)
 
     def test_no_other_payloads(self):
         s=t.Studio()

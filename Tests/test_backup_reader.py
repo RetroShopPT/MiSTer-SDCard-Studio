@@ -85,16 +85,16 @@ class BackupHardware(unittest.TestCase):
 
     def test_descriptor_read_only_and_mounted_source_rejected(self):
         card = t.physical(self.disk, reading=True)[0]
-        with patch.object(t, '_mounted', return_value=True), patch.object(os, 'open') as opener:
+        with patch.object(t, '_mounted', return_value=True), patch.object(t, '_open_card_fd') as opener:
             with self.assertRaises(ValueError), t._backup_device(card):
                 self.fail('Montagem ativa.')
             opener.assert_not_called()
-        with patch.object(t, '_mounted', return_value=False), patch.object(os, 'open', return_value=175) as opener, \
+        with patch.object(t, '_mounted', return_value=False), patch.object(t, '_open_card_fd', return_value=175) as opener, \
                 patch.object(os, 'fdopen', return_value=io.BytesIO()) as stream, patch.object(os, 'close') as close, \
                 patch.object(os, 'fstat', return_value=SimpleNamespace(st_mode=stat.S_IFCHR)):
             with t._backup_device(card):
                 pass
-            opener.assert_called_once_with('/dev/rdisk7', os.O_RDONLY | os.O_NOFOLLOW)
+            opener.assert_called_once_with(card, False)
             stream.assert_called_once_with(175, 'rb', buffering=0, closefd=False)
             close.assert_called_once_with(175)
 
