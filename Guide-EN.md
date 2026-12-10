@@ -260,7 +260,7 @@ The SwiftUI front end verifies the Python engine against `Seal.swift`. If you ch
 - **2.7.0 (build 32)** verified exFAT, mounted the card and reselected it after one standalone Quick Format on a Mac with an integrated SD reader. A subsequent installation passed SHA-256 verification for all 27,541 files and the card was ejected. This does not rule out error `-69673` on other attempts. Backup, restore, two-reader cloning and DE10-Nano boot still need hardware validation.
 - **Builds 33 and 34** include automatic read checks. Simulated tests cover card removal, reinsertion, permission prompts deferred to preparation, incomplete reads and swaps. The complete write flow with deferred authorization still needs a hardware test.
 - **2.8.0 (build 35)** completed a physical copy of 27,541 files and ejected the card after final verification was switched off during copying. The destination data was not verified. Stopping a readback already in progress has been tested in simulation.
-- **Build 36** adds manual ejection. Simulated tests cover a busy reader, a swapped card, operating system errors and a click during discovery. Manual ejection still needs a hardware test.
+- **Build 36** adds manual ejection. Simulated tests cover a busy reader, a swapped card, operating system errors and a click during discovery. In a test with a 31.3 GB SD card in a Mac’s built-in reader, Studio confirmed **Ejected · safe to remove** after two seconds. The next scan no longer listed the card. Ejection does not verify the card’s contents.
 
 ### Run the tests and build locally
 
