@@ -22,9 +22,15 @@ Na v2.7, cada sessão começa com **Quick Format** e **Verificação → Complet
 
 1. Descarrega o ZIP do código, descomprime-o e abre o projeto MiSTerSD.xcodeproj no Xcode. Escolhe **MiSTerSD → My Mac** e carrega em **⌘R**. Precisas de macOS 14 ou posterior e de um Mac com Apple Silicon. A aplicação usa o Python 3 das ferramentas do Xcode.
 2. Desliga outros dispositivos de armazenamento que não precises de usar. Em **Um cartão**, escolhe o cartão de teste e confirma o nome, a capacidade e o leitor.
-3. Para diagnosticar permissões, escolhe **Testar acesso**. O macOS pede autorização para uma leitura de 512 bytes. Este teste não desmonta o cartão nem grava dados. **Leitura autorizada** indica que o primeiro setor foi lido. A capacidade de escrita é verificada separadamente na preparação.
+3. Na v2.7.0 (build 32), **Testar acesso** é opcional. Usa o teste para diagnosticar problemas de permissões. Lê 512 bytes sem gravar e pode pedir a palavra-passe em separado. Se o teste falhar, para e verifica as permissões.
 4. Se o macOS bloquear o acesso, usa o escudo junto de **Testar acesso**. Em **Privacidade e Segurança → Ficheiros e pastas**, verifica se a aplicação tem acesso a volumes amovíveis. Se o acesso direto continuar bloqueado, revê **Acesso total ao disco**. É uma permissão ampla. Só a concedas à app se confiares na compilação. Usa **Mostrar app no Finder** para identificar o executável correto. A autorização de administrador é independente desta permissão. [Privacidade no macOS](https://support.apple.com/guide/security/secddd1d86a6/web).
-5. Aguarda o fim das operações antes de fechar e reabrir a aplicação. Repete o teste. Se falhar, não avances para a formatação. Não retires cartões montados sem os ejetar no Finder.
+5. Se alterares as permissões, aguarda o fim das operações, fecha e reabre a aplicação e repete o teste. Se falhar, não avances para a formatação. Ejeta sempre os cartões montados no Finder antes de os retirar.
+
+### Como evitar um segundo pedido de palavra-passe na build 33
+
+Em **Um cartão**, a versão de desenvolvimento seleciona o único destino elegível. Se houver vários, escolhe o pretendido. Confirma sempre o destino, sobretudo ao sair de **Backup** ou **Clonar**, quando pode ser necessário selecioná-lo à mão.
+
+A aplicação tenta ler os primeiros 512 bytes sem pedir privilégios de administrador. O visto verde **Leitura OK** confirma apenas essa leitura. Ao retirar o cartão, o visto desaparece. Se vires um cadeado e **Teste opcional**, podes avançar para **Preparar cartão…**. A aplicação confirma o acesso com a mesma autorização antes de apagar dados. O teste manual e a formatação em separado podem originar novos pedidos de palavra-passe. A preparação já inclui a formatação. A aplicação nunca guarda a palavra-passe.
 
 Antes de confirmar, revê os destinos e as opções de formatação e verificação. Clica no botão vermelho da operação ou usa Esc para cancelar. O macOS trata da autenticação sem abrir o Terminal.
 
@@ -210,4 +216,5 @@ Os testes usam ficheiros temporários, canais UNIX e discos virtuais em memória
 
 - **2.6.0** concluiu a formatação rápida independente num cartão físico, verificou o volume exFAT e ejetou o cartão, como previsto nessa versão.
 - **2.6.1 de desenvolvimento** registou o erro `-69673` na verificação do exFAT após a formatação isolada. Numa operação separada, a instalação a partir de ficheiros passou na verificação SHA-256 e o cartão foi ejetado.
-- **2.7.0** usa a mesma verificação do exFAT. Os testes simulados cobrem a montagem e a seleção do cartão. Falta validar em equipamento real todo o processo de formatação isolada, o backup, o restauro, a clonagem com dois leitores e o arranque na DE10-Nano.
+- **2.7.0 (build 32)** verificou o exFAT, montou o cartão e voltou a selecioná-lo após um Quick Format isolado num Mac com leitor SD integrado. Na instalação seguinte, os 27 541 ficheiros passaram na verificação SHA-256 e a aplicação ejetou o cartão. O erro `-69673` ainda pode ocorrer noutras tentativas. Falta validar em equipamento real o backup, o restauro, a clonagem com dois leitores e o arranque na DE10-Nano.
+- **Build 33** acrescenta o teste automático de leitura. Os testes simulados abrangem a remoção, a reinserção, o adiamento da autorização até à preparação, leituras incompletas e trocas de cartão.

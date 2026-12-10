@@ -162,7 +162,7 @@ struct StudioView: View {
                 }
             } else {
                 if !model.busy && !model.cards.isEmpty {
-                    Picker(L(backup ? "Cartão de origem" : "Destino"),selection:$model.singleID) {
+                    Picker(L(backup ? "Cartão de origem" : "Destino"),selection:Binding(get:{ model.singleID },set:{ model.chooseDestination($0) })) {
                         Text(L("Selecionar cartão")).tag("")
                         if let l = model.primary, !model.cards.contains(where:{$0.id==l.id}) {
                             Text(l.card.disk+" · "+l.phase).tag(l.id)
@@ -177,8 +177,22 @@ struct StudioView: View {
             }
             if model.mode == .single {
                 Button { model.testAccess() } label: {
-                    Label(L("Testar acesso"),systemImage:"checkmark.shield")
-                }.disabled(!model.canTestAccess).help(L("Lê o primeiro setor sem desmontar nem gravar. Requer autorização do macOS."))
+                    HStack(spacing:5) {
+                        switch model.readAccess {
+                        case .checking: ProgressView().controlSize(.mini)
+                        case .confirmed: Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)
+                        case .pending: Image(systemName:"lock.fill").foregroundStyle(.orange)
+                        case .failed: Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.red)
+                        case nil: Image(systemName:"checkmark.shield")
+                        }
+                        Text(model.readAccess == .confirmed ? L("Leitura OK") :
+                             model.readAccess == .pending ? L("Teste opcional") :
+                             model.readAccess == .checking ? L("A testar…") : L("Testar acesso"))
+                            .lineLimit(1)
+                    }
+                }.disabled(!model.canTestAccess).help(model.readAccess == .pending
+                    ? L("Podes avançar para a preparação. Este teste de leitura em separado pode pedir a palavra-passe mais uma vez.")
+                    : L("Lê o primeiro setor sem desmontar nem gravar. Requer autorização do macOS."))
                 Button { accessHelp=true } label: { Image(systemName:"lock.shield") }
                     .accessibilityLabel(L("Permissões…")).help(L("Permissões…"))
             }

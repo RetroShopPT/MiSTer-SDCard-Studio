@@ -111,6 +111,116 @@ private struct Landscape: View {
     }
 }
 
+
+// A self-contained credits screen. No access to the card model or its engine.
+struct StudioAbout: View {
+    @State private var secret: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(secret: Bool = false) {
+        _secret = State(initialValue: secret)
+    }
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let release = info?["CFBundleShortVersionString"] as? String
+            ?? ProcessInfo.processInfo.environment["MISTER_PREVIEW_VERSION"] ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return "v\(release)  ·  Build \(build)"
+    }
+
+    private var iconHint: String {
+        switch StudioLanguage.code {
+        case "pt": return secret ? "Voltar aos créditos" : "Descobrir a surpresa"
+        case "es": return secret ? "Volver a los créditos" : "Descubrir la sorpresa"
+        case "fr": return secret ? "Retour aux crédits" : "Découvrir la surprise"
+        default: return secret ? "Back to credits" : "Reveal the surprise"
+        }
+    }
+
+    private var stripes: some View {
+        HStack(spacing: 3) {
+            ForEach([Color.pink, .orange, .yellow, .mint, .cyan].indices, id: \.self) { i in
+                Rectangle().fill([Color.pink, .orange, .yellow, .mint, .cyan][i])
+                    .frame(width: 19, height: 4)
+            }
+        }
+        .transformEffect(CGAffineTransform(a: 1, b: 0, c: -0.85, d: 1, tx: 1.7, ty: 0))
+        .accessibilityHidden(true)
+    }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red:0.10,green:0.10,blue:0.24), .studioInk],
+                           startPoint:.top, endPoint:.bottom)
+            VStack(spacing:0) {
+                ZStack {
+                    Landscape(time: 0).frame(width: 740,height: 126).offset(x: -48)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                    Button {
+                        secret.toggle()
+                    } label: {
+                        Image(nsImage: NSApplication.shared.applicationIconImage)
+                            .resizable().interpolation(.high).frame(width: 100, height: 100)
+                            .shadow(color:.black.opacity(0.45), radius:8, y:4)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(Text(iconHint)).help(iconHint)
+                }
+                .frame(width: 420, height: 126).clipped()
+                if secret {
+                    demo.frame(height: 162)
+                } else {
+                    VStack(spacing: 7) {
+                        Text("MiSTer SDCard Studio")
+                            .font(.system(size:25,weight:.bold,design:.rounded))
+                        Text(verbatim:version)
+                            .font(.system(size:13,weight:.medium,design:.monospaced))
+                            .foregroundStyle(.mint)
+                        stripes.padding(.vertical, 9)
+                        Text("Ricardo Saraiva")
+                            .font(.system(size:18,weight:.semibold,design:.rounded))
+                        Text("Portugal").font(.system(size:12,weight:.medium))
+                            .foregroundStyle(.white.opacity(0.74))
+                    }.frame(height:162)
+                }
+                Text(verbatim:StudioBrand.credit)
+                    .font(.system(size:13,weight:.medium))
+                    .foregroundStyle(Color(red:0.79,green:0.83,blue:1))
+                    .padding(.bottom,20)
+            }
+        }
+        .frame(width:420,height:330)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme,.dark)
+    }
+
+    private var demo: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { tick in
+            let time = reduceMotion ? 0.0 : tick.date.timeIntervalSinceReferenceDate
+            VStack(spacing: 11) {
+                Text(verbatim:"LOAD \"\"")
+                    .font(.system(size:13,weight:.bold,design:.monospaced))
+                    .foregroundStyle(.mint)
+                HStack(spacing: 1) {
+                    ForEach(Array("RickDangerous".enumerated()), id:\.offset) { index, letter in
+                        Text(verbatim:String(letter))
+                            .font(.system(size:31,weight:.black,design:.rounded))
+                            .foregroundStyle(Color(hue:(Double(index)*0.057+0.49).truncatingRemainder(dividingBy:1),
+                                                   saturation:0.59,brightness:1))
+                            .shadow(color:.purple.opacity(0.65),radius:0,y:3)
+                            .offset(y:reduceMotion ? 0 : 7 * sin(time*3 - Double(index)*0.56))
+                    }
+                }
+                .frame(height:54)
+                .accessibilityElement(children:.ignore).accessibilityLabel("RickDangerous")
+                Text("ZX SPECTRUM   /   AMIGA   /   MiSTer")
+                    .font(.system(size:12,weight:.semibold,design:.monospaced))
+                stripes
+            }
+        }
+    }
+}
+
 private struct ChipShape: Shape {
     func path(in r: CGRect) -> Path {
         var p=Path()

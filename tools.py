@@ -775,6 +775,26 @@ def _batch_validate(jobs):
         nonces.add(nonce)
 
 
+def _probe_read_only(card):
+    """Try one sector. Do not request rights, unmount or retain card data."""
+    disk=card['disk']
+    require(re.fullmatch(r'disk[1-9][0-9]*',disk),'Identificador inválido.')
+    node='/dev/r'+disk
+    same(card)
+    before=os.lstat(node)
+    require(stat.S_ISCHR(before.st_mode),'Esperava o dispositivo físico do cartão.')
+    fd=os.open(node,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK)
+    try:
+        current=os.fstat(fd)
+        require(stat.S_ISCHR(current.st_mode) and current.st_rdev==before.st_rdev,'O dispositivo mudou.')
+        same(card)
+        checkpoint()
+        require(len(os.read(fd,512))==512,'O cartão não permitiu a leitura do primeiro setor.')
+        same(card)
+    finally:
+        os.close(fd)
+
+
 def _access_helper(sock, stream, identity, disk):
     """Teste limitado ao primeiro setor. A resposta nunca contém bytes do cartão."""
     require(_receive(stream) == {'task':'access'}, 'Operação inicial inválida.')
@@ -993,6 +1013,7 @@ def _prepare_surface(card,cid,session,command,boot=None):
         require(_receive(stream)=={'ok':'probe'},'Não foi possível confirmar o acesso ao cartão.')
         _ensure_dismounted(card)
         checkpoint()
+        report('Leitura autorizada',.11,'Primeiro setor lido. Nenhum dado foi gravado.')
     except Exception:
         # Apenas antes de qualquer escrita. Voltar a montar o cartão original.
         with contextlib.suppress(Exception):
@@ -1756,7 +1777,7 @@ class Studio:
             _streaming.job=None
 
     def start_access(self,p):
-        require(set(p)=={'op','job','items','language'} and p['op']=='testAccess'
+        require(set(p)=={'op','job','items','language'} and p['op'] in ('testAccess','probeAccess')
                 and isinstance(p['job'],str) and re.fullmatch(r'[A-Za-z0-9-]{1,64}',p['job'])
                 and p['language'] in ('pt','en','es','fr')
                 and isinstance(p['items'],list) and len(p['items'])==1,'Pedido inválido.')
@@ -1771,15 +1792,31 @@ class Studio:
             self.running[unit.disk]=unit
             previous=self.variant
             self.variant='access'
-            self.pool.submit(self.test_access,unit,p['language'],previous)
+            self.pool.submit(self.test_access,unit,p['language'],previous,p['op']=='probeAccess')
 
-    def test_access(self,unit,language,previous):
+    def test_access(self,unit,language,previous,automatic=False):
         _streaming.job=unit
         _streaming.language=language
         try:
             with _lock_disk(unit.disk):
                 checkpoint()
                 card=select(unit.disk,unit.cid)[0]
+                if automatic:
+                    # Ordinary user privileges only. Defer elevation to the confirmed operation.
+                    try:
+                        _probe_read_only(card)
+                    except PermissionError as exc:
+                        if exc.errno not in (errno.EACCES,errno.EPERM):
+                            raise
+                        checkpoint()
+                        require(select(unit.disk,unit.cid)[0]==card,'O dispositivo mudou.')
+                        unit.send('accessPending')
+                        return
+                    checkpoint()
+                    require(select(unit.disk,unit.cid)[0]==card,'O dispositivo mudou.')
+                    unit.send('verified',phase='Leitura autorizada',fraction=1,
+                              detail='Primeiro setor lido. Nenhum dado foi gravado.')
+                    return
                 with self.prompt, authorize_batch([(card,unit.cid)],report,unit.stop.is_set,purpose='access') as sessions:
                     checkpoint()
                     require(select(unit.disk,unit.cid)[0]==card,'O dispositivo mudou.')
@@ -1981,7 +2018,7 @@ class Studio:
         elif op=='listClone': self.scan(clone=True)
         elif op in ('analyseClone','clone'): self.start_clone(p)
         elif op=='fullFormat': self.start_format(p)
-        elif op=='testAccess': self.start_access(p)
+        elif op in ('testAccess','probeAccess'): self.start_access(p)
         elif op=='backup': self.start_backup(p)
         elif op in ('validate','write'): self.start(p)
         elif op=='cancel': self.cancel(p['job'],p['cid'])

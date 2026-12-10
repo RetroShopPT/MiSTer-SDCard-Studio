@@ -27,9 +27,7 @@ struct StudioApplication: App {
             }
             CommandGroup(replacing: .appInfo) {
                 Button(L("Acerca do MiSTer SDCard Studio")) {
-                    let credits = NSAttributedString(string: StudioBrand.credit,
-                        attributes: [.foregroundColor: NSColor.labelColor, .font: NSFont.systemFont(ofSize: 12)])
-                    NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+                    delegate.showStudioAbout()
                 }
             }
         }
@@ -38,6 +36,23 @@ struct StudioApplication: App {
 
 @MainActor final class StudioDelegate: NSObject, NSApplicationDelegate {
     weak var model: StudioModel?
+    private var aboutPanel: NSPanel?
+
+    func showStudioAbout() {
+        if let panel = aboutPanel, panel.isVisible {
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        let host = NSHostingView(rootView: StudioAbout())
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.title = L("Acerca do MiSTer SDCard Studio")
+        panel.contentView = host
+        panel.center()
+        aboutPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model?.busy == true {

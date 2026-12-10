@@ -28,6 +28,30 @@ final class StudioModel: NSObject, ObservableObject {
     @Published var backupURL: URL?
     @Published var savedBackup: URL?
     private var explicitTarget = false
+    enum ReadAccess { case checking, confirmed, pending, failed }
+    @Published private var readChecks: [String:ReadAccess] = [:]
+    private var automaticJob: String?
+    var readAccess: ReadAccess? {
+        guard mode == .single, !singleID.isEmpty,
+              cards.contains(where: { $0.id == singleID }) || lanes[singleID]?.active == true else { return nil }
+        return readChecks[singleID]
+    }
+    func chooseDestination(_ id: String) {
+        guard !busy, id.isEmpty || cards.contains(where:{ $0.id == id }) else { return }
+        singleID = id
+        if mode == .single { probeIfNeeded() }
+    }
+    // A probe has no write consent and no receipt. Its result belongs to this insertion only.
+    func probeIfNeeded() {
+        guard !stopping, !scanAgain, canTestAccess, let card = chosen.first,
+              readChecks[card.id] == nil, lanes[card.id] == nil else { return }
+        testAccess(automatic:true)
+    }
+    private func chooseOnlyTarget() {
+        guard mode == .single, !explicitTarget, !busy, cards.count == 1,
+              singleID.isEmpty || lanes[singleID]?.state == "done" else { return }
+        if singleID != cards[0].id { singleID = cards[0].id }
+    }
     private var lastImage: URL?
     private var lastFolder: URL?
     @Published var cards: [SDCard] = []
@@ -195,6 +219,7 @@ final class StudioModel: NSObject, ObservableObject {
         let changeRole = mode == .backup || target == .backup || mode == .clone || target == .clone
         if changeRole {
             explicitTarget = target != .backup
+            readChecks.removeAll()
             cloneSources = []
             cloneCandidates = []
             cloneReview = ""
@@ -209,9 +234,11 @@ final class StudioModel: NSObject, ObservableObject {
             error = ""
         }
         checked.removeAll()
-        singleID = target == .single && cards.count == 1 ? cards[0].id : ""
+        singleID = ""
         filter = ""
         mode = target
+        chooseOnlyTarget()
+        probeIfNeeded()
         UserDefaults.standard.set(mode.rawValue,forKey:"mode")
         if changeRole && child != nil {
             if target == .backup { append(L("Acesso ao cartão só para leitura.")) }
@@ -276,7 +303,7 @@ final class StudioModel: NSObject, ObservableObject {
         release()
         append(L("A descarregar o Mr. Fusion do GitHub · MiSTer-devel"))
         Task {
-            defer { downloading = false }
+            defer { downloading = false; probeIfNeeded() }
             do {
                 let file = try await FusionImage.download()
                 if format == .fusion { source = file }
@@ -300,12 +327,14 @@ final class StudioModel: NSObject, ObservableObject {
         cached = false
         filter = ""
         lanes.removeAll()
+        chooseOnlyTarget()
     }
     func showLog() {
         if let url = logURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
     func refresh() {
         guard !stopping, !((mode == .backup || mode == .clone) && busy) else { return }
+        if running.contains(where:{ $0.accessTest }) { return } // finish() schedules a fresh scan.
         if scanning { scanAgain = true; return }
         if child == nil { launch() }
         scanning = send(["op":mode == .clone ? "listClone" : mode == .backup ? "listBackup" : "list"])
@@ -382,17 +411,19 @@ final class StudioModel: NSObject, ObservableObject {
         append(lane.optionSummary+" · "+target.label+" · "+target.capacity+" → MISTER_SD · exFAT",for:target)
         syncActivity()
     }
-    func testAccess() {
+    func testAccess(automatic: Bool = false) {
         guard canTestAccess, let card = chosen.first else { return }
         let key = UUID().uuidString
-        let request: [String:Any] = ["op":"testAccess","language":StudioLanguage.code,"job":key,
+        let request: [String:Any] = ["op":automatic ? "probeAccess" : "testAccess","language":StudioLanguage.code,"job":key,
                                      "items":[["cid":card.id,"disk":card.disk]]]
         guard send(request) else { return }
         var lane = Lane(card:card,batch:key,start:Date(),state:"working")
+        automaticJob = automatic ? key : nil
+        readChecks[card.id] = .checking
         lane.accessTest = true
         lane.phase = "A testar o acesso de leitura"
         lane.detail = "Acesso ao cartão só para leitura."
-        error = ""
+        if !automatic { error = "" }
         filter = ""
         lanes[card.id] = lane
         cards.removeAll { $0.id == card.id }
@@ -564,10 +595,12 @@ final class StudioModel: NSObject, ObservableObject {
         append(error)
         for lane in running { finish(lane,result:"error",detail:error,bytes:0) }
         cards = []
+        automaticJob = nil
+        readChecks.removeAll()
         checked = []
         updateCloneCards(sources:[],targets:[])
     }
-    func updateCards(_ available: [SDCard]) {
+    func updateCards(_ available: [SDCard], successfulScan: Bool = true) {
         let activeDisks = Set(running.map{$0.card.disk})
         let next = available.filter { !activeDisks.contains($0.disk) }.sorted { $0.disk.localizedStandardCompare($1.disk) == .orderedAscending }
         let ids = next.map(\.id)
@@ -581,6 +614,16 @@ final class StudioModel: NSObject, ObservableObject {
             lastCardIDs = ids
         }
         cards = next
+        let liveIDs = Set(ids).union(running.map(\.id))
+        if readChecks.keys.contains(where:{ !liveIDs.contains($0) }) {
+            readChecks = readChecks.filter { liveIDs.contains($0.key) }
+        }
+        // A successful empty scan ends the previous insertion, including a role-change guard.
+        if successfulScan && !busy && next.isEmpty && mode == .single && lanes[singleID]?.fullFormat != true {
+            explicitTarget = false
+        }
+        let pendingFormat = mode == .single && !busy && lanes[singleID]?.fullFormat == true
+        if pendingFormat { explicitTarget = true }
         // The same reader may now hold another card. Only an exact post-format
         // identity can carry the selection into a separate, newly approved job.
         if mode == .single, !busy, let completed = lanes[singleID],
@@ -590,6 +633,7 @@ final class StudioModel: NSObject, ObservableObject {
                $0.reader == completed.card.reader && $0.bus == completed.card.bus &&
                $0.capacity == completed.card.capacity && $0.label == "MISTER_SD" }) {
             dismiss(completed)
+            explicitTarget = false
             singleID = match.id
             append(L("Cartão montado e selecionado para continuar."), for:match)
             if completed.eraseMode == .full {
@@ -601,10 +645,14 @@ final class StudioModel: NSObject, ObservableObject {
                 dismiss(l)
             }
         }
+        for lane in Array(lanes.values) where lane.accessTest && !lane.active && !liveIDs.contains(lane.id) {
+            dismiss(lane)
+        }
         if !ids.contains(singleID) && lanes[singleID]?.active != true && lanes[singleID]?.write != true && lanes[singleID]?.backup != true { singleID = "" }
-        if (mode == .backup || (mode == .single && !explicitTarget)) && !busy && next.count == 1 && (singleID.isEmpty || lanes[singleID]?.state == "done") {
+        if mode == .backup && !busy && next.count == 1 && (singleID.isEmpty || lanes[singleID]?.state == "done") {
             singleID = next[0].id
         }
+        if successfulScan { chooseOnlyTarget() }
         if !filter.isEmpty && !visible.contains(where:{$0.id==filter}) { filter = "" }
     }
     private func consume(_ line: String) {
@@ -624,12 +672,14 @@ final class StudioModel: NSObject, ObservableObject {
             let failed = message.kind == "scanError" || message.kind.hasSuffix("ScanError")
             if !failed, error.hasPrefix(L("Deteção")+" · ") { error = "" }
             if mode == .clone { updateCloneCards(sources:message.sources ?? [],targets:message.cards ?? []) }
-            else { updateCards(message.cards ?? []) }
+            else { updateCards(message.cards ?? [], successfulScan:!failed) }
             if failed { error = L("Deteção")+" · " + E(message.detail ?? L("Falha ao procurar os cartões.")) }
             if scanAgain { scanAgain = false; refresh() }
+            else if !failed { probeIfNeeded() }
             return
         case "released":
             refreshing = false
+            probeIfNeeded()
             if mode != .backup && mode != .clone { append(L("A origem foi libertada. A próxima operação volta a verificar os ficheiros.")) }
             return
         case "rejected":
@@ -641,6 +691,13 @@ final class StudioModel: NSObject, ObservableObject {
         default: break
         }
         guard let cid = message.cid, var l = lanes[cid], l.active, l.batch == message.job else { return }
+        if message.kind == "accessPending", l.accessTest, automaticJob == l.batch {
+            finish(l,result:"pending",detail:"",bytes:0)
+            return
+        }
+        if l.write && message.kind == "progress" && message.phase == "Leitura autorizada" {
+            readChecks[cid] = .confirmed
+        }
         let changed = message.phase != l.phaseKey
         l.phase = message.phase ?? l.phaseKey
         l.fraction = message.fraction ?? l.fraction
@@ -665,6 +722,21 @@ final class StudioModel: NSObject, ObservableObject {
         l.speed = 0
         l.eta = nil
         l.cancelling = false
+        if l.accessTest {
+            let auto = automaticJob == l.batch
+            automaticJob = nil
+            readChecks[l.id] = result == "verified" ? .confirmed : result == "pending" ? .pending : .failed
+            if auto && (result == "verified" || result == "pending") {
+                // Keep the idle panel ready to prepare. Reading 512 bytes is not a completed installation.
+                lanes.removeValue(forKey:l.id)
+                if !cards.contains(where: { $0.disk == l.card.disk }) { cards.append(l.card) }
+                append(result == "verified" ? l.phase+" · "+l.detail : L("O acesso será confirmado antes de gravar."),for:l.card)
+                syncActivity()
+                if child?.isRunning == true { changed() }
+                return
+            }
+        }
+        if l.write { readChecks.removeValue(forKey:l.id) }
         if result == "error" {
             l.phase = "Operação interrompida"
             if Self.deviceAccessDenied(detail) {

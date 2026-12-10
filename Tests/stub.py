@@ -33,6 +33,15 @@ for line in sys.stdin:
         listed[0]=dict(rows[0],id='mounted-same-reader',label='MISTER_SD')
         reply('done',job=p['job'],cid='falso0',fraction=1,phase='Cartão formatado e montado',mountedID=listed[0]['id'],
               detail='MISTER_SD · exFAT · Sem instalação MiSTer. · Ejeta no Finder antes de retirar o cartão.',bytes=0)
+    elif p['op']=='probeAccess':
+        assert set(p)=={'op','language','items','job'} and len(p['items'])==1
+        item=p['items'][0]
+        assert item['disk'].startswith('fake')
+        if item['cid'] in ('falso1','mounted-same-reader'):
+            reply('accessPending',job=p['job'],cid=item['cid'])
+        else:
+            reply('verified',job=p['job'],cid=item['cid'],fraction=1,phase='Leitura autorizada',
+                  detail='Primeiro setor lido. Nenhum dado foi gravado.')
     elif p['op']=='testAccess':
         assert set(p)=={'op','language','items','job'} and p['items']==[dict(disk='fake0',cid='falso0')]
         reply('verified',job=p['job'],cid='falso0',fraction=1,phase='Leitura autorizada',

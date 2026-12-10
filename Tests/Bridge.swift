@@ -173,8 +173,15 @@ final class UserDefaults {
         model.refresh()
         try await wait { !model.scanning && model.singleID == "mounted-same-reader" }
         precondition(model.chosen.count == 1 && model.chosen[0].label == "MISTER_SD")
+        try await wait { !model.busy }
         precondition(model.source == format.protectedSource && model.canStart && !model.busy)
         precondition(!model.stillCurrent(format) && model.primary?.receipt == "")
+        let mounted = model.chosen[0]
+        try await wait { !model.busy && model.readAccess == .pending }
+        model.updateCards([])
+        precondition(model.readAccess == nil && model.chosen.isEmpty)
+        model.updateCards([mounted])
+        precondition(model.chosen == [mounted])
         let replacement = SDCard(id:"swapped", disk:"fake0",label:"MISTER_SD",capacity:"128 GB",
                                  bus:"virtual",reader:"Simulador",used:"1 MB",detail:"Apenas simulação")
         model.lanes[formattedLane.id] = formattedLane
@@ -257,5 +264,37 @@ final class UserDefaults {
         precondition(entry["disk"] as? String == "fake3" && entry["bytes"] as? Int == 0)
         precondition((entry["message"] as? String)?.hasSuffix(suffix) == true)
         print("Write options OK · frozen lanes · stale approvals rejected · skipped readback recorded with zero verified bytes")
+        model.updateCards([])
+        model.release()
+        try await wait { !model.refreshing }
+        model.updateCards([])
+        let autoCard = SDCard(id:"falso0", disk:"fake0",label:"SD",capacity:"128 GB",bus:"virtual",reader:"Sim",used:"0 MB",detail:"test")
+        let needsRights = SDCard(id:"falso1", disk:"fake1",label:"SD",capacity:"128 GB",bus:"virtual",reader:"Sim",used:"0 MB",detail:"test")
+        model.updateCards([autoCard])
+        model.probeIfNeeded()
+        precondition(model.readAccess == .checking && model.busy && !model.canStart)
+        try await wait { !model.busy }
+        precondition(model.readAccess == .confirmed && model.primary?.state == "idle" && model.primary?.receipt == "")
+        precondition(model.chosen == [autoCard] && !model.cached)
+        model.updateCards([autoCard])
+        model.probeIfNeeded()
+        precondition(!model.busy && model.readAccess == .confirmed)
+        model.updateCards([])
+        precondition(model.readAccess == nil && model.chosen.isEmpty)
+        model.updateCards([needsRights])
+        model.probeIfNeeded()
+        try await wait { !model.busy }
+        precondition(model.readAccess == .pending && model.canStart && model.chosen == [needsRights])
+        model.probeIfNeeded()
+        precondition(!model.busy && model.readAccess == .pending)
+        model.updateCards([])
+        model.updateCards([autoCard,needsRights])
+        model.probeIfNeeded()
+        precondition(!model.busy && model.chosen.isEmpty)
+        model.chooseDestination(autoCard.id)
+        try await wait { !model.busy }
+        precondition(model.readAccess == .confirmed && model.primary?.receipt == "")
+        precondition(model.history.todayDone == 5 && model.history.todayErrors == 1)
+        print("Auto access OK · read-only · one check per insertion · deferred permission · no automatic writes")
     }
 }

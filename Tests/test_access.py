@@ -40,6 +40,69 @@ class AccessChecks(unittest.TestCase):
     def helper(self,task='access'):
         t._access_helper(self.sender,io.BytesIO(json.dumps(dict(task=task)).encode()),t.token(self.card),'disk7')
 
+    def auto_probe(self,expected):
+        service=t.Studio()
+        self.addCleanup(service.close)
+        with patch.object(t,'authorize_batch',side_effect=AssertionError('unexpected prompt')) as auth, \
+             patch.object(t,'_lock_disk',return_value=contextlib.nullcontext()),patch.object(t,'emit') as emit:
+            service.handle(dict(self.request,op='probeAccess'))
+            service.pool.shutdown(wait=True)
+            self.assertFalse(service.running)
+            auth.assert_not_called()
+            self.opener.assert_not_called()
+            emit.assert_called_once()
+            self.assertEqual(emit.call_args.args[0],expected,emit.call_args)
+            self.assertNotIn('receipt',emit.call_args.kwargs)
+            self.assertNotIn('data',emit.call_args.kwargs)
+
+    def configure_auto(self):
+        self.device.O_CLOEXEC=os.O_CLOEXEC
+        self.device.O_NONBLOCK=os.O_NONBLOCK
+        self.device.open.return_value=71
+        meta=Mock(st_mode=stat.S_IFCHR,st_rdev=333)
+        self.device.lstat.return_value=meta
+        self.device.fstat.return_value=meta
+
+    def test_automatic_read_without_prompt(self):
+        self.configure_auto()
+        self.auto_probe('verified')
+        self.device.open.assert_called_once_with('/dev/rdisk7',os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK)
+        self.device.read.assert_called_once_with(71,512)
+        self.device.close.assert_called_once_with(71)
+
+    def test_automatic_needs_permission(self):
+        self.configure_auto()
+        self.device.open.side_effect=PermissionError(errno.EACCES,'denied')
+        self.auto_probe('accessPending')
+        self.device.read.assert_not_called()
+
+    def test_automatic_swap(self):
+        self.configure_auto()
+        self.selected.side_effect=[(self.card,{},[]),ValueError('changed')]
+        self.auto_probe('error')
+        self.device.close.assert_called_once_with(71)
+
+    def test_automatic_short(self):
+        self.configure_auto()
+        self.device.read.return_value=b'a'*511
+        self.auto_probe('error')
+        self.device.close.assert_called_once_with(71)
+
+    def test_automatic_wrong_device(self):
+        self.configure_auto()
+        self.device.fstat.return_value=Mock(st_mode=stat.S_IFCHR,st_rdev=11)
+        self.auto_probe('error')
+        self.device.read.assert_not_called()
+        self.device.close.assert_called_once_with(71)
+
+    def test_automatic_rejects_write_options(self):
+        service=t.Studio()
+        self.addCleanup(service.close)
+        for extra in [dict(approved='APAGAR'),dict(eraseMode='quick'),dict(source='x'),dict(items=[self.row]*2)]:
+            with self.assertRaises(ValueError):
+                service.handle(dict(self.request,op='probeAccess',**extra))
+        self.assertFalse(service.running)
+
     def test_read_only_one_sector_no_bytes_sent(self):
         self.helper()
         self.opener.assert_called_once_with(self.card,False)

@@ -32,8 +32,14 @@ Studio v2.7 starts each session with **Quick Format** and **Verification → Ful
 
 1. Extract the source ZIP, open **MiSTerSD.xcodeproj** in Xcode, select **MiSTerSD → My Mac** and press **⌘R**. The project uses Python 3 from Apple’s developer tools. No Terminal window is needed for card operations.
 2. Use the globe menu for **English, Português, Español or Français**. Disconnect unrelated drives. Start with a spare card, then confirm its reader, name, capacity and disk number.
-3. In **Single Card**, choose **Test access**. Authenticate in the macOS dialog. Studio reads 512 bytes without unmounting or writing. If this fails, stop and check permissions below.
+3. **Test access** is optional in v2.7.0 (build 32). Use it to diagnose permissions. It reads 512 bytes without writing and may trigger a separate password prompt. If the test fails, stop and check permissions below.
 4. For installation or restore, **Verify without writing** checks the selected source and available capacity. Writing needs a separate confirmation. Review the destination and the selected settings, then click the red button to confirm or press Esc to cancel.
+
+### Fewer password prompts in build 33
+
+In **Single Card**, the development build selects the only eligible target. When several are available, choose one. Check the destination before you continue, especially after Backup or Clone, where Studio can require a manual choice.
+
+Studio tries to read the first 512 bytes without requesting administrator rights. A green **Read OK** confirms that read only. Removing the card clears the result. If you see a padlock and **Optional test**, you can go straight to **Prepare card…**. Studio checks access under the same authorization before erasing anything. Running the manual test or formatting separately can trigger another password prompt. Preparation already includes formatting. Studio never saves your password.
 
 This release includes the Xcode project and tests. Build it locally. There is no signed or notarized installer. Your disk images, production logs, games and signing credentials stay out of the repository.
 
@@ -198,7 +204,8 @@ The SwiftUI front end verifies the Python engine against `Seal.swift`. If you ch
 
 - **2.6.0** completed standalone Quick Format and exFAT verification on one physical card. That version ejected the card at the end.
 - **2.6.1 development build** encountered error `-69673` during standalone exFAT verification. A separate file-based installation passed SHA-256 verification and ejected successfully.
-- **2.7.0** uses the same exFAT check. Simulated tests cover mounting and reselecting the card. The full standalone workflow, backup, restore, two-reader cloning and DE10-Nano boot still need hardware validation.
+- **2.7.0 (build 32)** verified exFAT, mounted the card and reselected it after one standalone Quick Format on a Mac with an integrated SD reader. A subsequent installation passed SHA-256 verification for all 27,541 files and the card was ejected. This does not rule out error `-69673` on other attempts. Backup, restore, two-reader cloning and DE10-Nano boot still need hardware validation.
+- **Build 33** adds automatic read checks. Simulated tests cover card removal, reinsertion, permission prompts deferred to preparation, incomplete reads and swaps.
 
 ### Run the tests and build locally
 
