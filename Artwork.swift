@@ -179,8 +179,6 @@ struct StudioAbout: View {
                         stripes.padding(.vertical, 9)
                         Text("Ricardo Saraiva")
                             .font(.system(size:18,weight:.semibold,design:.rounded))
-                        Text("Portugal").font(.system(size:12,weight:.medium))
-                            .foregroundStyle(.white.opacity(0.74))
                     }.frame(height:162)
                 }
                 Text(verbatim:StudioBrand.credit)

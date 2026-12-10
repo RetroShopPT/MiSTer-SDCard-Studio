@@ -1,8 +1,8 @@
-# MiSTer SDCard Studio v2.7 · User manual
+# MiSTer SDCard Studio v2.7.0 · Build 34 · User manual
 
 **Production Studio by UltimateMiSTer.com**
 
-[Overview](README.md) · [Download source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.7.0.zip) · [Manual em português](README.pt-PT.md) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/)
+[Overview](README.md) · [Download build 34 source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.7.0-build.34.zip) · [Manual em português](README.pt-PT.md) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/)
 
 **Apple Silicon · macOS 14 or later · Xcode · English / Português / Español / Français**
 
@@ -32,14 +32,22 @@ Studio v2.7 starts each session with **Quick Format** and **Verification → Ful
 
 1. Extract the source ZIP, open **MiSTerSD.xcodeproj** in Xcode, select **MiSTerSD → My Mac** and press **⌘R**. The project uses Python 3 from Apple’s developer tools. No Terminal window is needed for card operations.
 2. Use the globe menu for **English, Português, Español or Français**. Disconnect unrelated drives. Start with a spare card, then confirm its reader, name, capacity and disk number.
-3. **Test access** is optional in v2.7.0 (build 32). Use it to diagnose permissions. It reads 512 bytes without writing and may trigger a separate password prompt. If the test fails, stop and check permissions below.
-4. For installation or restore, **Verify without writing** checks the selected source and available capacity. Writing needs a separate confirmation. Review the destination and the selected settings, then click the red button to confirm or press Esc to cancel.
+3. In **Single Card**, insert a spare SD card. Studio selects the only eligible target and checks whether it can read the first 512 bytes. If you have more than one card, choose the target yourself. Always check the name, capacity, reader and disk number. After **Backup** or **Clone**, you may need to select the target again.
+4. For installation or restore, **Verify without writing** checks the source and available capacity. Review the target under **Prepare card…**. Confirm with the red button or press Esc to cancel.
 
-### Fewer password prompts in build 33
+### What does the padlock mean?
 
-In **Single Card**, the development build selects the only eligible target. When several are available, choose one. Check the destination before you continue, especially after Backup or Clone, where Studio can require a manual choice.
+![Two examples of the same toolbar. Read OK appears with a green check. Optional test appears with an orange padlock.](docs/Access-EN.png)
 
-Studio tries to read the first 512 bytes without requesting administrator rights. A green **Read OK** confirms that read only. Removing the card clears the result. If you see a padlock and **Optional test**, you can go straight to **Prepare card…**. Studio checks access under the same authorization before erasing anything. Running the manual test or formatting separately can trigger another password prompt. Preparation already includes formatting. Studio never saves your password.
+| Status | What to do |
+| --- | --- |
+| Green check · **Read OK** | Studio read the first sector. You can continue. This check does not establish write access. |
+| Orange padlock · **Optional test** | Go straight to **Prepare card…**. Studio checks access under the same authorization before erasing anything. Choose the separate test only to diagnose permissions. |
+| Red warning | Stop and [check permissions](#troubleshooting), the reader and the selected card before trying again. |
+
+Inserting a card never starts a write. The automatic read runs without requesting administrator rights. Removing the card clears the result. Studio never saves your password.
+
+**To avoid extra prompts**, skip the manual test and standalone format when installing MiSTer. Preparation already includes formatting. A manual test, a separate format or a new operation can trigger another macOS prompt.
 
 This release includes the Xcode project and tests. Build it locally. There is no signed or notarized installer. Your disk images, production logs, games and signing credentials stay out of the repository.
 
@@ -165,7 +173,7 @@ A hub shares bandwidth across readers. Stopping a card after writing begins can 
 
 ## macOS disk access
 
-Studio requests macOS authorization for the selected devices and uses **authopen** to open each card. The Python engine runs under your account. The access test and backup request read access only. During **Full Format**, Studio keeps the same device open from the initial read through the zero pass and any selected readback. Close files using the card and eject it in Finder before changing readers.
+The automatic check uses your existing permissions. For a manual test, backup or write, Studio requests macOS authorization for the selected devices and uses **authopen** to open each card. The Python engine runs under your account. The access test and backup request read access only. During **Full Format**, Studio keeps the same device open from the initial read through the zero pass and any selected readback. Close files using the card and eject it in Finder before changing readers.
 
 See [Apple’s macOS privacy settings](https://support.apple.com/en-us/149699). Access to a folder alone can leave direct sector access blocked. Avoid granting broad permissions to interpreters or shells.
 
@@ -173,7 +181,7 @@ See [Apple’s macOS privacy settings](https://support.apple.com/en-us/149699). 
 
 ### Why did macOS block direct access after I entered my password?
 
-Administrator authentication and access to storage are separate. Check **System Settings → Privacy & Security → Files and Folders** for Removable Volumes. If direct access is still blocked, review **Full Disk Access**. This is a broad permission. Only grant it to a build of Studio you trust. The shield next to **Test access** helps locate the exact app in Finder. Once all jobs finish, quit, reopen and repeat the read test. A consistent Apple Development signing identity can help macOS recognise your build across updates. A successful read still does not prove write access.
+Administrator authentication and access to storage are separate. Check **System Settings → Privacy & Security → Files and Folders** for Removable Volumes. If direct access is still blocked, review **Full Disk Access**. This is a broad permission. Only grant it to a build of Studio you trust. The shield beside the read status helps locate the exact app in Finder. Once all jobs finish, quit, reopen and repeat the read test. A consistent Apple Development signing identity can help macOS recognise your build across updates. A successful read still does not prove write access.
 
 ### What if writing fails or the card is missing?
 
@@ -191,6 +199,14 @@ The job ran with **Verification → Off**. Studio ejected the target without rea
 
 Keep the original. Verify the source, use a different reader or spare card and repeat verification. A successful hash check only confirms the bytes checked. Test a completed installation on your own DE10-Nano before relying on it.
 
+## About MiSTer SDCard Studio
+
+Open **MiSTer SDCard Studio → About MiSTer SDCard Studio** to check your version and build. If you have several copies on your Mac, look for **v2.7.0 · Build 34**. The window credits Ricardo Saraiva and UltimateMiSTer.com.
+
+<img src="docs/About.png" width="420" alt="About window showing MiSTer SDCard Studio v2.7.0, build 34, and Ricardo Saraiva">
+
+*One small hint for retro fans. Try clicking the SD card icon.*
+
 ## Supported sources and development
 
 - **Mr. Fusion** uses the pinned official DE10-Nano v2.10 ZIP. Both the archive and the unpacked 120 MiB image are checked.
@@ -205,7 +221,7 @@ The SwiftUI front end verifies the Python engine against `Seal.swift`. If you ch
 - **2.6.0** completed standalone Quick Format and exFAT verification on one physical card. That version ejected the card at the end.
 - **2.6.1 development build** encountered error `-69673` during standalone exFAT verification. A separate file-based installation passed SHA-256 verification and ejected successfully.
 - **2.7.0 (build 32)** verified exFAT, mounted the card and reselected it after one standalone Quick Format on a Mac with an integrated SD reader. A subsequent installation passed SHA-256 verification for all 27,541 files and the card was ejected. This does not rule out error `-69673` on other attempts. Backup, restore, two-reader cloning and DE10-Nano boot still need hardware validation.
-- **Build 33** adds automatic read checks. Simulated tests cover card removal, reinsertion, permission prompts deferred to preparation, incomplete reads and swaps.
+- **Builds 33 and 34** include automatic read checks. Simulated tests cover card removal, reinsertion, permission prompts deferred to preparation, incomplete reads and swaps. The complete write flow with deferred authorization still needs a hardware test.
 
 ### Run the tests and build locally
 

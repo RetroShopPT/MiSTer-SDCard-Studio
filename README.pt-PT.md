@@ -1,8 +1,8 @@
-# MiSTer SDCard Studio v2.7
+# MiSTer SDCard Studio v2.7.0 · Build 34 · Manual
 
 **Production Studio by UltimateMiSTer.com**
 
-[Resumo](README.md) · [Código-fonte da v2.7.0](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.7.0.zip) · [English manual](Guide-EN.md) · [Tutorial ilustrado](https://ultimatemister.com/tutorials/mister-sdcard-studio/)
+[Resumo](README.md) · [Código-fonte da build 34](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.7.0-build.34.zip) · [English manual](Guide-EN.md) · [Tutorial ilustrado](https://ultimatemister.com/tutorials/mister-sdcard-studio/)
 
 > **Pré-lançamento para testes.** Compila o projeto no Xcode. Começa por um cartão de teste sem dados importantes e conserva o original até confirmares que a cópia arranca na DE10-Nano. Os ensaios automáticos usam cartões simulados.
 
@@ -21,18 +21,30 @@ Na v2.7, cada sessão começa com **Quick Format** e **Verificação → Complet
 ## Primeiros passos no Mac
 
 1. Descarrega o ZIP do código, descomprime-o e abre o projeto MiSTerSD.xcodeproj no Xcode. Escolhe **MiSTerSD → My Mac** e carrega em **⌘R**. Precisas de macOS 14 ou posterior e de um Mac com Apple Silicon. A aplicação usa o Python 3 das ferramentas do Xcode.
-2. Desliga outros dispositivos de armazenamento que não precises de usar. Em **Um cartão**, escolhe o cartão de teste e confirma o nome, a capacidade e o leitor.
-3. Na v2.7.0 (build 32), **Testar acesso** é opcional. Usa o teste para diagnosticar problemas de permissões. Lê 512 bytes sem gravar e pode pedir a palavra-passe em separado. Se o teste falhar, para e verifica as permissões.
-4. Se o macOS bloquear o acesso, usa o escudo junto de **Testar acesso**. Em **Privacidade e Segurança → Ficheiros e pastas**, verifica se a aplicação tem acesso a volumes amovíveis. Se o acesso direto continuar bloqueado, revê **Acesso total ao disco**. É uma permissão ampla. Só a concedas à app se confiares na compilação. Usa **Mostrar app no Finder** para identificar o executável correto. A autorização de administrador é independente desta permissão. [Privacidade no macOS](https://support.apple.com/guide/security/secddd1d86a6/web).
-5. Se alterares as permissões, aguarda o fim das operações, fecha e reabre a aplicação e repete o teste. Se falhar, não avances para a formatação. Ejeta sempre os cartões montados no Finder antes de os retirar.
+2. Desliga os dispositivos de armazenamento de que não precisas. Em **Um cartão**, insere um cartão de teste. Se só houver um destino elegível, a aplicação seleciona-o e tenta ler os primeiros 512 bytes. Se houver vários, escolhe o destino. Confirma sempre o nome, a capacidade, o leitor e o número do disco. Ao sair de **Backup** ou **Clonar**, podes ter de voltar a escolher o destino.
+3. Para instalar ou restaurar, usa **Verificar sem gravar** para confirmar a origem e a capacidade disponível. Revê o destino em **Preparar cartão…**. Confirma no botão vermelho ou carrega em Esc para cancelar.
 
-### Como evitar um segundo pedido de palavra-passe na build 33
+### O que significa o cadeado?
 
-Em **Um cartão**, a versão de desenvolvimento seleciona o único destino elegível. Se houver vários, escolhe o pretendido. Confirma sempre o destino, sobretudo ao sair de **Backup** ou **Clonar**, quando pode ser necessário selecioná-lo à mão.
+![Dois exemplos da mesma barra. Leitura OK aparece com um visto verde e Teste opcional com um cadeado laranja.](docs/Access-PT.png)
 
-A aplicação tenta ler os primeiros 512 bytes sem pedir privilégios de administrador. O visto verde **Leitura OK** confirma apenas essa leitura. Ao retirar o cartão, o visto desaparece. Se vires um cadeado e **Teste opcional**, podes avançar para **Preparar cartão…**. A aplicação confirma o acesso com a mesma autorização antes de apagar dados. O teste manual e a formatação em separado podem originar novos pedidos de palavra-passe. A preparação já inclui a formatação. A aplicação nunca guarda a palavra-passe.
+| Estado | O que fazer |
+| --- | --- |
+| Visto verde · **Leitura OK** | A aplicação conseguiu ler o primeiro setor. Podes continuar. A permissão de escrita é verificada em separado. |
+| Cadeado laranja · **Teste opcional** | Podes avançar para **Preparar cartão…**. A aplicação confirma o acesso com a mesma autorização antes de apagar dados. Usa o teste em separado apenas para diagnosticar permissões. |
+| Aviso vermelho | Para e verifica as permissões, o leitor e o cartão selecionado antes de voltares a tentar. |
 
-Antes de confirmar, revê os destinos e as opções de formatação e verificação. Clica no botão vermelho da operação ou usa Esc para cancelar. O macOS trata da autenticação sem abrir o Terminal.
+A inserção do cartão nunca inicia uma gravação. O teste automático usa as permissões disponíveis, sem pedir privilégios de administrador. Quando retiras o cartão, o resultado desaparece. A aplicação nunca guarda a palavra-passe.
+
+**Para evitar pedidos adicionais de palavra-passe**, dispensa o teste manual e a formatação isolada quando vais instalar a MiSTer. A preparação já inclui a formatação. O teste manual, uma formatação em separado ou uma nova operação podem exigir outra autorização do macOS.
+
+### Se o macOS bloquear o acesso
+
+Usa o escudo junto ao indicador de leitura. Em **Privacidade e Segurança → Ficheiros e pastas**, verifica o acesso a volumes amovíveis. Se o acesso direto continuar bloqueado, revê **Acesso total ao disco**. É uma permissão ampla. Só a concedas se confiares na compilação. Usa **Mostrar app no Finder** para identificar o executável certo. A autorização de administrador é independente desta permissão. [Privacidade no macOS](https://support.apple.com/guide/security/secddd1d86a6/web).
+
+Se alterares as permissões, aguarda o fim das operações, fecha e reabre a aplicação e repete o teste. Se falhar, não avances para a formatação. Ejeta os cartões montados no Finder antes de os retirar.
+
+### Escolhe a operação
 
 | Objetivo | Modo e origem | O que acontece ao espaço livre |
 | --- | --- | --- |
@@ -194,6 +206,14 @@ A app pode reutilizar uma origem extraída e validada durante a sessão. Altera�
 - Podes filtrar o registo por disco. Na barra de menus do macOS, usa **Visualização → Escrita mecânica** para ligar ou desligar a animação. O nome do menu depende do idioma do macOS (**View** em inglês). A animação respeita a redução de movimento. **Copiar** inclui todo o texto disponível mesmo durante a animação.
 - Se o cartão for mudar de mãos, tem em conta que **Quick Format** pode deixar dados recuperáveis e que a escrita de zeros na superfície lógica não garante uma eliminação forense.
 
+## Acerca do MiSTer SDCard Studio
+
+Abre **MiSTer SDCard Studio → Acerca do MiSTer SDCard Studio** para confirmar a versão e o número da compilação. Se tiveres várias cópias no Mac, procura **v2.7.0 · Build 34**. A janela apresenta os créditos de Ricardo Saraiva e da UltimateMiSTer.com.
+
+<img src="docs/About.png" width="420" alt="Janela Acerca do MiSTer SDCard Studio v2.7.0, build 34, com o nome de Ricardo Saraiva">
+
+*Uma pista para os fãs do retro. Experimenta clicar no ícone do cartão SD.*
+
 ## Xcode e testes
 
 Abre `MiSTerSD.xcodeproj`, seleciona **MiSTerSD** e **My Mac**, e compila com ⌘R. O projeto usa o Python 3 disponibilizado pelas ferramentas de desenvolvimento da Apple, sem pacotes Python adicionais. O projeto usa assinatura local por predefinição. Se tiveres uma identidade Apple Development, podes usá-la no Xcode para manter a identidade da tua compilação. O macOS controla as permissões em separado. A app não está notarizada para distribuição pública. A imagem Mr. Fusion, as cópias personalizadas, os jogos e os registos de produção ficam fora do repositório.
@@ -217,4 +237,4 @@ Os testes usam ficheiros temporários, canais UNIX e discos virtuais em memória
 - **2.6.0** concluiu a formatação rápida independente num cartão físico, verificou o volume exFAT e ejetou o cartão, como previsto nessa versão.
 - **2.6.1 de desenvolvimento** registou o erro `-69673` na verificação do exFAT após a formatação isolada. Numa operação separada, a instalação a partir de ficheiros passou na verificação SHA-256 e o cartão foi ejetado.
 - **2.7.0 (build 32)** verificou o exFAT, montou o cartão e voltou a selecioná-lo após um Quick Format isolado num Mac com leitor SD integrado. Na instalação seguinte, os 27 541 ficheiros passaram na verificação SHA-256 e a aplicação ejetou o cartão. O erro `-69673` ainda pode ocorrer noutras tentativas. Falta validar em equipamento real o backup, o restauro, a clonagem com dois leitores e o arranque na DE10-Nano.
-- **Build 33** acrescenta o teste automático de leitura. Os testes simulados abrangem a remoção, a reinserção, o adiamento da autorização até à preparação, leituras incompletas e trocas de cartão.
+- **As builds 33 e 34** incluem o teste automático de leitura. Os testes simulados abrangem a remoção, a reinserção, o adiamento da autorização até à preparação, leituras incompletas e trocas de cartão. Falta testar em equipamento real uma gravação completa com a autorização adiada até à preparação.
