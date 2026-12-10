@@ -819,7 +819,7 @@ def _batch_prompt(items,purpose='mister',options=_DEFAULT_OPTIONS):
             'pt':('Formatação rápida. Os dados serão apagados, mas podem restar dados nos setores livres.',
                   'Formatação completa. Todos os dados serão apagados.', 'Apagar o cartão e criar apenas MISTER_SD (exFAT).',
                   'Gravar imagem de disco.', 'Instalar a MiSTer.', 'Verificar zeros e destino.', 'Verificar o destino.', 'Sem verificação do destino.'),
-            'en':('Quick format. Data will be erased, but unused sectors may retain data.',
+            'en':('Quick Format. Data will be erased, but unused sectors may retain data.',
                   'Full format. All data will be erased.', 'Erase the card and create only MISTER_SD (exFAT).',
                   'Write disk image.', 'Install MiSTer.', 'Verify zeros and target.', 'Verify target.', 'No target verification.'),
             'es':('Formato rápido. Se borrarán los datos, pero los sectores libres pueden conservar información.',
@@ -1054,24 +1054,34 @@ def _protect_format_source(source,volumes):
     check_source_location(source,volumes)
 
 
-def _formatted_volume(card):
+def _formatted_volume(card,expected=None,*,allow_mount=True):
     disk=card['disk']
-    same(card)
-    devices=plistlib.loads(launch(DU,'list','-plist',disk))['AllDisks']
-    require(devices==[disk,disk+'s1'] and info(disk).get('Content')=='FDisk_partition_scheme',
+    current,row,volumes=snapshot(disk)
+    require(current==card and row['disk']==disk,'O dispositivo mudou.')
+    require(len(volumes)==2 and volumes[1].get('DeviceIdentifier')==disk+'s1'
+            and info(disk).get('Content')=='FDisk_partition_scheme',
             'O Mac criou partições diferentes das esperadas.')
-    part=partition(card,'s1')
+    part=volumes[1]
     offset=part.get('PartitionMapPartitionOffset',0)
     size=part.get('Size',0)
     uuid=part.get('VolumeUUID')
-    point=Path(part.get('MountPoint') or '/')
     require(uuid and part.get('VolumeName')=='MISTER_SD' and part.get('FilesystemType')=='exfat'
-            and 512<=offset and offset%512==0 and card['size']-64*MIB<size<=card['size']-offset
-            and point.parent==Path('/Volumes') and point.resolve()==point
+            and 512<=offset and offset%512==0 and card['size']-64*MIB<size<=card['size']-offset,
+            'Não foi possível confirmar a partição de dados.')
+    volume=uuid,offset,size
+    require(expected is None or volume==expected,'O dispositivo mudou.')
+    if not part.get('MountPoint') and allow_mount:
+        # Se o macOS não o remontou, montar apenas este volume já identificado.
+        checkpoint()
+        same(card)
+        launch(DU,'mount',disk+'s1')
+        return _formatted_volume(card,volume,allow_mount=False)
+    point=Path(part.get('MountPoint') or '/')
+    require(point.parent==Path('/Volumes') and point.resolve()==point
             and info(point).get('DeviceIdentifier')==disk+'s1',
             'Não foi possível confirmar a partição de dados.')
     same(card)
-    return uuid,offset,size
+    return volume,row['id']
 
 
 def _format_card(card,cid,session):
@@ -1082,7 +1092,7 @@ def _format_card(card,cid,session):
         _before_partition(card,cid)
         launch(DU,'partitionDisk',disk,'MBR','ExFAT','MISTER_SD','R')
     checkpoint()
-    volume=_formatted_volume(card)
+    volume,_=_formatted_volume(card)
     verify=_current_options()[1]!='off'
     if verify:
         report('A verificar o volume exFAT',.96,'MISTER_SD · exFAT')
@@ -1091,17 +1101,15 @@ def _format_card(card,cid,session):
         launch(DU,'verifyVolume',disk+'s1')
     else:
         report('A sincronizar',.96,'Sem verificação do destino.')
-        checkpoint()
-        launch('/bin/sync')
     checkpoint()
-    require(_formatted_volume(card)==volume,'O dispositivo mudou.')
-    report('A ejetar o cartão',.995,'MISTER_SD · exFAT')
-    same(card)
+    launch('/bin/sync')
     checkpoint()
-    launch(DU,'eject',disk)
-    emit('done',phase='Cartão formatado e ejetado',fraction=1,bytes=0,
+    report('A confirmar a montagem',.995,'MISTER_SD · exFAT')
+    _,mounted_id=_formatted_volume(card,volume)
+    checkpoint()
+    emit('done',phase='Cartão formatado e montado',fraction=1,bytes=0,mountedID=mounted_id,
          detail='MISTER_SD · exFAT · Sem instalação MiSTer. · '+
-                ('' if verify else 'Sem verificação do destino. · ')+'Já podes retirar o cartão.')
+                ('' if verify else 'Sem verificação do destino. · ')+'Ejeta no Finder antes de retirar o cartão.')
 
 
 def install_boot(card,cid,image,session,raw=None):

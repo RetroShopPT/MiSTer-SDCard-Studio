@@ -1,8 +1,15 @@
 // Mensagens do motor de preparação. A ordem de cada tradução é EN, ES e FR.
 let engineText: [String: [String]] = [
+    "A confirmar a montagem": ["Checking mount", "Confirmando el montaje", "Vérification du montage"],
+    "Cartão formatado e montado": ["Card formatted and mounted", "Tarjeta formateada y montada", "Carte formatée et montée"],
+    "Ejeta no Finder antes de retirar o cartão.": ["Eject in Finder before removing the card.", "Expulsa la tarjeta en el Finder antes de retirarla.", "Éjectez la carte dans le Finder avant de la retirer."],
+    "Cartão montado e selecionado para continuar.": ["Card mounted and selected. Ready to continue.", "Tarjeta montada y seleccionada para continuar.", "Carte montée et sélectionnée pour continuer."],
+    "Escolhe Quick Format para continuar sem repetir a escrita de zeros.": ["Select Quick Format to continue without writing zeros again.", "Elige Quick Format para continuar sin volver a escribir ceros.", "Choisissez Quick Format pour continuer sans réécrire les zéros."],
+    "Montagem": ["Mount", "Montaje", "Montage"],
+    "O cartão ficará montado.": ["The card will stay mounted.", "La tarjeta seguirá montada.", "La carte restera montée."],
     "Opções de gravação inválidas.": ["Invalid write options.", "Opciones de escritura no válidas.", "Options d’écriture non valides."],
-    "A testar o leitor antes da formatação rápida.": ["Testing the reader before QFormat.", "Probando el lector antes de QFormat.", "Test du lecteur avant QFormat."],
-    "Formatação rápida": ["Quick format", "Formato rápido", "Formatage rapide"],
+    "A testar o leitor antes da formatação rápida.": ["Testing the reader before Quick Format.", "Probando el lector antes de Quick Format.", "Test du lecteur avant Quick Format."],
+    "Formatação rápida": ["Quick Format", "Formato rápido", "Formatage rapide"],
     "O espaço não utilizado pode conservar dados antigos.": ["Unused space may retain old data.", "El espacio sin usar puede conservar datos anteriores.", "L’espace inutilisé peut conserver d’anciennes données."],
     "A preparar o exFAT.": ["Preparing exFAT.", "Preparando exFAT.", "Préparation d’exFAT."],
     "Sem verificação do destino.": ["Destination verification skipped.", "Se ha omitido la verificación del destino.", "Vérification de la destination ignorée."],

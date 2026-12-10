@@ -8,7 +8,7 @@ struct StudioApplication: App {
     @StateObject private var model = StudioModel()
     @AppStorage("mechanicalTyping") private var typing = true
     var body: some Scene {
-        Window("MiSTer SDCard Studio", id: "production") {
+        Window(StudioBrand.windowTitle, id: "production") {
             StudioView(model: model)
                 .environment(\.locale,StudioLanguage.locale)
                 .id(language)
@@ -27,7 +27,7 @@ struct StudioApplication: App {
             }
             CommandGroup(replacing: .appInfo) {
                 Button(L("Acerca do MiSTer SDCard Studio")) {
-                    let credits = NSAttributedString(string: "Production Edition · by RickDangerous (UltimateMiSTer)\nultimatemister.com",
+                    let credits = NSAttributedString(string: StudioBrand.credit,
                         attributes: [.foregroundColor: NSColor.labelColor, .font: NSFont.systemFont(ofSize: 12)])
                     NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
                 }

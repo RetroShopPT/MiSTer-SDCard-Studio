@@ -166,9 +166,22 @@ final class UserDefaults {
         precondition(model.running.count == 1 && model.mode == .single)
         try await wait { !model.busy }
         precondition(model.primary?.state == "done" && model.primary?.pct == 100)
-        precondition(model.primary?.detailKey == "MISTER_SD · exFAT · Sem instalação MiSTer. · Já podes retirar o cartão.")
+        precondition(model.primary?.detailKey == "MISTER_SD · exFAT · Sem instalação MiSTer. · Ejeta no Finder antes de retirar o cartão.")
         precondition(model.history.todayDone == 3 && model.history.todayErrors == 1 && model.history.todayBytes == 3*8807035218)
-        print("Full format OK · independent of source · stale target blocked · no Fusion or history entry")
+        precondition(model.primary?.phase == "Card formatted and mounted")
+        let formattedLane = model.primary!
+        model.refresh()
+        try await wait { !model.scanning && model.singleID == "mounted-same-reader" }
+        precondition(model.chosen.count == 1 && model.chosen[0].label == "MISTER_SD")
+        precondition(model.source == format.protectedSource && model.canStart && !model.busy)
+        precondition(!model.stillCurrent(format) && model.primary?.receipt == "")
+        let replacement = SDCard(id:"swapped", disk:"fake0",label:"MISTER_SD",capacity:"128 GB",
+                                 bus:"virtual",reader:"Simulador",used:"1 MB",detail:"Apenas simulação")
+        model.lanes[formattedLane.id] = formattedLane
+        model.singleID = formattedLane.id
+        model.updateCards([replacement])
+        precondition(model.chosen.isEmpty && !model.canStart)
+        print("Full format OK · mounted target confirmed · source preserved · swapped card rejected · no new write")
         model.refresh()
         model.switchMode(.clone)
         try await wait { !model.scanning && !model.refreshing && model.cloneSources.count == 1 }

@@ -166,7 +166,8 @@ struct ModelChecks {
         StudioLanguage.overrideForTests = nil
         let isolated=StudioModel()
         isolated.switchMode(.single)
-        check(isolated.eraseMode == .quick && isolated.verification == .full,"QFormat and full verification on launch")
+        check(isolated.eraseMode == .quick && isolated.verification == .full,"Quick Format and full verification on launch")
+        check(EraseMode.quick.name == "Quick Format" && EraseMode.quick.button == "Quick Format…","Quick Format in the menu and button")
         isolated.verification = .off
         isolated.updateCards([a])
         isolated.switchMode(.backup)

@@ -3,6 +3,7 @@ import json,sys
 def reply(kind,**kw): print(json.dumps(dict(kind=kind,**kw)),flush=True)
 rows=[dict(id='falso'+str(n),disk='fake'+str(n),label='SD de teste',capacity='128 GB',
            bus='virtual',reader='Simulador',used='1 MB',detail='Apenas simulação') for n in range(4)]
+listed=rows.copy()
 for line in sys.stdin:
     p=json.loads(line)
     # The write options belong only to an explicitly approved request.
@@ -22,14 +23,16 @@ for line in sys.stdin:
     else:
         assert not {'eraseMode','verification','approved'}.intersection(p)
     if p['op']=='list':
-        reply('cards',cards=rows)
+        reply('cards',cards=listed)
     elif p['op']=='fullFormat':
         assert p.pop('protectSource')=='/dummy/disc.img'
         assert set(p)=={'op','job','language','approved','items'} and p['language']=='en'
         assert p['items']==[dict(disk='fake0',cid='falso0')] and p['approved']=='APAGAR'
         reply('progress',job=p['job'],cid='falso0',fraction=.96,phase='A verificar o volume exFAT')
-        reply('done',job=p['job'],cid='falso0',fraction=1,phase='Cartão formatado e ejetado',
-              detail='MISTER_SD · exFAT · Sem instalação MiSTer. · Já podes retirar o cartão.',bytes=0)
+        reply('progress',job=p['job'],cid='falso0',fraction=.995,phase='A confirmar a montagem',detail='MISTER_SD · exFAT')
+        listed[0]=dict(rows[0],id='mounted-same-reader',label='MISTER_SD')
+        reply('done',job=p['job'],cid='falso0',fraction=1,phase='Cartão formatado e montado',mountedID=listed[0]['id'],
+              detail='MISTER_SD · exFAT · Sem instalação MiSTer. · Ejeta no Finder antes de retirar o cartão.',bytes=0)
     elif p['op']=='testAccess':
         assert set(p)=={'op','language','items','job'} and p['items']==[dict(disk='fake0',cid='falso0')]
         reply('verified',job=p['job'],cid='falso0',fraction=1,phase='Leitura autorizada',

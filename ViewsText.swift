@@ -6,20 +6,20 @@ let viewsText: [String:[String]] = [
     "Sem verificação dos dados": ["Data verification off", "Sin verificación de datos", "Données non vérifiées"],
     "Verificação do destino": ["Target verification", "Verificación del destino", "Vérification de la destination"],
     "Verificação SHA-256 obrigatória": ["SHA-256 verification required", "Verificación SHA-256 obligatoria", "Vérification SHA-256 obligatoire"],
-    "Formatar com QFormat?": ["Use QFormat on this card?", "¿Usar QFormat en esta tarjeta?", "Utiliser QFormat sur cette carte ?"],
-    "QFormat ignora a escrita de zeros. Podem permanecer dados recuperáveis.": ["QFormat skips the zero pass. Old data may still be recoverable.", "QFormat omite la escritura de ceros. Es posible que se puedan recuperar datos antiguos.", "QFormat ignore l’écriture de zéros. D’anciennes données peuvent rester récupérables."],
+    "Formatar com Quick Format?": ["Use Quick Format on this card?", "¿Usar Quick Format en esta tarjeta?", "Utiliser Quick Format sur cette carte ?"],
+    "Quick Format ignora a escrita de zeros. Podem permanecer dados recuperáveis.": ["Quick Format skips the zero pass. Old data may still be recoverable.", "Quick Format omite la escritura de ceros. Es posible que se puedan recuperar datos antiguos.", "Quick Format ignore l’écriture de zéros. D’anciennes données peuvent rester récupérables."],
     "A app escreve zeros em todo o cartão e relê todos os setores.": ["The app writes zeros to the entire card and reads back every sector.", "La app escribe ceros en toda la tarjeta y vuelve a leer todos los sectores.", "L’app écrit des zéros sur toute la carte et relit chaque secteur."],
     "A app escreve zeros em todo o cartão sem os reler.": ["The app writes zeros to the entire card without reading them back.", "La app escribe ceros en toda la tarjeta sin volver a leerlos.", "L’app écrit des zéros sur toute la carte sans les relire."],
     "A app relê os dados gravados e compara as somas SHA-256.": ["The app reads back the written data and compares SHA-256 checksums.", "La app vuelve a leer los datos grabados y compara las sumas SHA-256.", "L’app relit les données écrites et compare les empreintes SHA-256."],
     "Sem releitura dos dados gravados, alguns erros podem passar despercebidos.": ["Without data readback, some write errors may go undetected.", "Sin volver a leer los datos grabados, algunos errores pueden pasar desapercibidos.", "Sans relecture des données écrites, certaines erreurs peuvent passer inaperçues."],
-    "A app verifica o novo volume exFAT antes da ejeção.": ["The app checks the new exFAT volume before ejecting the card.", "La app verifica el nuevo volumen exFAT antes de expulsar la tarjeta.", "L’app vérifie le nouveau volume exFAT avant d’éjecter la carte."],
+    "A app verifica o novo volume exFAT.": ["The app checks the new exFAT volume.", "La app verifica el nuevo volumen exFAT.", "L’app vérifie le nouveau volume exFAT."],
     "A app confirma a estrutura, mas omite a verificação do volume exFAT.": ["The app checks the layout and skips the exFAT volume check.", "La app comprueba la estructura y omite la verificación del volumen exFAT.", "L’app contrôle la structure et ignore la vérification du volume exFAT."],
-    "O macOS vai pedir autorização para criar um volume exFAT vazio chamado MISTER_SD.": ["macOS will request authorization to create an empty exFAT volume named MISTER_SD.", "macOS pedirá autorización para crear un volumen exFAT vacío llamado MISTER_SD.", "macOS demandera l’autorisation de créer un volume exFAT vide nommé MISTER_SD."],
+    "O macOS vai pedir autorização para criar o volume exFAT MISTER_SD. O cartão fica montado para continuares.": ["macOS will ask to create the exFAT volume MISTER_SD. The card stays mounted so you can continue.", "macOS pedirá permiso para crear el volumen exFAT MISTER_SD. La tarjeta seguirá montada para continuar.", "macOS demandera l’autorisation de créer le volume exFAT MISTER_SD. La carte restera montée pour continuer."],
     "A clonagem apaga todas as partições do destino, recria o arranque e ajusta o exFAT ao espaço disponível. A origem fica intacta.": ["Cloning erases all target partitions, recreates the bootloader and sizes exFAT to the available space. The source stays intact.", "La clonación borra todas las particiones del destino, reinstala el arranque y ajusta exFAT al espacio disponible. El origen queda intacto.", "Le clonage efface toutes les partitions de la destination, réinstalle le chargeur de démarrage et adapte la taille d’exFAT à l’espace disponible. La source reste intacte."],
     "Todos os ficheiros e partições dos destinos abaixo serão apagados. Esta ação é irreversível.": ["All files and partitions on the targets below will be erased. This cannot be undone.", "Se borrarán todos los archivos y particiones de los destinos indicados. Esta acción es irreversible.", "Tous les fichiers et partitions des destinations ci-dessous seront effacés. Cette action est irréversible."],
     "Arranque e ficheiros": ["Boot data and files", "Arranque y archivos", "Amorçage et fichiers"],
     "Ejetado · sem verificação dos dados": ["Ejected · data not verified", "Expulsada · datos sin verificar", "Éjectée · données non vérifiées"],
-    "Ejetado · sem verificação do volume": ["Ejected · volume not verified", "Expulsada · volumen sin verificar", "Éjectée · volume non vérifié"],
+    "Montado · sem verificação do volume": ["Mounted · volume not verified", "Montada · volumen sin verificar", "Montée · volume non vérifié"],
     "Formatação completa…": ["Full Format…", "Formateo completo…", "Formatage complet…"],
     "Apagar e formatar": ["Erase and format", "Borrar y formatear", "Effacer et formater"],
     "Formatar todo o cartão?": ["Format the entire card?", "¿Formatear toda la tarjeta?", "Formater toute la carte ?"],
@@ -187,7 +187,7 @@ extension VerifyMode {
     func note(volumeOnly: Bool) -> String {
         if volumeOnly {
             return L(self == .off ? "A app confirma a estrutura, mas omite a verificação do volume exFAT." :
-                        "A app verifica o novo volume exFAT antes da ejeção.")
+                        "A app verifica o novo volume exFAT.")
         }
         return L(self == .off ? "Sem releitura dos dados gravados, alguns erros podem passar despercebidos." :
                      "A app relê os dados gravados e compara as somas SHA-256.")
@@ -195,10 +195,10 @@ extension VerifyMode {
 }
 
 extension EraseMode {
-    var name: String { self == .quick ? "QFormat" : L("Formatação completa") }
-    var button: String { self == .quick ? "QFormat…" : L("Formatação completa…") }
+    var name: String { self == .quick ? "Quick Format" : L("Formatação completa") }
+    var button: String { self == .quick ? "Quick Format…" : L("Formatação completa…") }
     func note(verification: VerifyMode) -> String {
-        if self == .quick { return L("QFormat ignora a escrita de zeros. Podem permanecer dados recuperáveis.") }
+        if self == .quick { return L("Quick Format ignora a escrita de zeros. Podem permanecer dados recuperáveis.") }
         return L(verification == .full ? "A app escreve zeros em todo o cartão e relê todos os setores." :
                      "A app escreve zeros em todo o cartão sem os reler.")
     }

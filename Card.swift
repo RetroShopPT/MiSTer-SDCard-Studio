@@ -15,6 +15,7 @@ struct StudioEvent: Decodable {
     var fraction: Double?
     var speed: Double?
     var eta: Double?
+    var mountedID: String?
     var receipt: String?
     var bytes: Int64?
     var cards: [SDCard]?
@@ -102,6 +103,7 @@ struct Lane: Identifiable {
     var backup = false
     var accessTest = false
     var fullFormat = false
+    var mountedID: String?
     var eraseMode: EraseMode = .quick
     var verification: VerifyMode = .full
     var optionSummary: String {
@@ -113,7 +115,7 @@ struct Lane: Identifiable {
     var pct: Int { good ? 100 : min(99,max(0,Int(fraction * 100))) }
     var step: Int {
         if fullFormat {
-            if phaseKey == "A ejetar o cartão" || fraction >= 0.995 { return 5 }
+            if phaseKey == "A confirmar a montagem" || fraction >= 0.995 { return 5 }
             if phaseKey == "A verificar o volume exFAT" || fraction >= 0.96 { return 4 }
             if phaseKey == "A criar o volume exFAT" || fraction >= 0.93 { return 3 }
             if phaseKey == "A conferir a formatação" { return 2 }

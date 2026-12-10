@@ -324,7 +324,7 @@ struct StudioView: View {
                 }.disabled(model.fullFormatPlan == nil).fixedSize()
                     .help(L("Apaga o cartão e cria um volume exFAT vazio. Não requer origem."))
                 ViewThatFits(in:.horizontal) {
-                    Label(model.busy ? L("Mantém o cartão ligado até à ejeção.") : "MISTER_SD · exFAT",systemImage:model.busy ? "eject" : "sdcard")
+                    Label(model.busy ? (model.primary?.fullFormat == true ? L("O cartão ficará montado.") : L("Mantém o cartão ligado até à ejeção.")) : "MISTER_SD · exFAT",systemImage:model.busy && model.primary?.fullFormat != true ? "eject" : "sdcard")
                         .font(.callout).foregroundStyle(.secondary).fixedSize()
                     Color.clear.frame(width:0,height:0)
                 }

@@ -240,7 +240,7 @@ private struct OperationStages: View {
             }
             rows.append((3,"exFAT"))
             if check { rows.append((4,L("Verificação"))) }
-            rows.append((5,L("Ejeção")))
+            rows.append((5,L("Montagem")))
         } else if lane.raw {
             rows.append((1,L("Imagem")))
             if !quick { rows.append((2,L("Formatação"))) }
@@ -297,7 +297,7 @@ struct FullFormatSheet: View {
     var body: some View {
         let target = plan.target
         VStack(alignment:.leading,spacing:14) {
-            Label(L(plan.eraseMode == .quick ? "Formatar com QFormat?" : "Formatar todo o cartão?"),systemImage:"exclamationmark.triangle.fill")
+            Label(L(plan.eraseMode == .quick ? "Formatar com Quick Format?" : "Formatar todo o cartão?"),systemImage:"exclamationmark.triangle.fill")
                 .font(.title2.bold()).foregroundStyle(.red)
             Text(L("Esta ação apaga todos os dados e partições deste cartão. É irreversível."))
                 .fixedSize(horizontal:false,vertical:true)
@@ -312,7 +312,7 @@ struct FullFormatSheet: View {
                 Text(target.capacity).font(.headline).fixedSize()
             }.studioPanel(tint:.red)
             WritePolicySummary(erase:plan.eraseMode,verify:plan.verification,volumeOnly:true)
-            Text(L("O macOS vai pedir autorização para criar um volume exFAT vazio chamado MISTER_SD."))
+            Text(L("O macOS vai pedir autorização para criar o volume exFAT MISTER_SD. O cartão fica montado para continuares."))
                 .fixedSize(horizontal:false,vertical:true)
             Label(L("Sem instalação nem arranque da MiSTer."),systemImage:"info.circle").font(.callout.bold())
             if !model.stillCurrent(plan) && !model.scanning {

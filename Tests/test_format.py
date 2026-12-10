@@ -20,11 +20,11 @@ class FormatChecks(unittest.TestCase):
         self.addCleanup(stack.close)
         self.data=b'K'*(2*t.MIB+512)
         self.device=io.BytesIO(self.data)
-        self.card=dict(disk='disk7',size=len(self.data),service=88)
+        self.card=dict(disk='disk7',size=len(self.data),service=88,reader='demo',bus='SD')
         self.cid=t.token([self.card,'layout'])
         self.row=dict(disk='disk7',cid=self.cid)
         self.request=dict(op='fullFormat',items=[self.row],approved='APAGAR',job=str(uuid.uuid4()),language='en')
-        self.volume=dict(PartitionMapPartitionOffset=512,Size=len(self.data)-512,VolumeName='MISTER_SD',
+        self.volume=dict(DeviceIdentifier='disk7s1',PartitionMapPartitionOffset=512,Size=len(self.data)-512,VolumeName='MISTER_SD',
                          VolumeUUID='demo',MountPoint='/Volumes/MISTER_SD',FilesystemType='exfat')
         self.devices=['disk7','disk7s1']
         self.calls=[]
@@ -34,6 +34,10 @@ class FormatChecks(unittest.TestCase):
         self.cancel=False
         self.corrupt=False
         self.verify_error=False
+        self.after_sync=lambda:None
+        self.mounted_after_partition=True
+        self.mount_succeeds=True
+        self.final_sync=False
         self.studio=t.Studio()
 
         def stub(name,**kw):
@@ -46,6 +50,9 @@ class FormatChecks(unittest.TestCase):
 
         def launch(*args):
             if args==('/bin/sync',):
+                if any(a[0]=='partitionDisk' for a in self.calls):
+                    self.final_sync=True
+                    self.after_sync()
                 if self.corrupt:
                     self.device.seek(0)
                     self.device.write(b'x')
@@ -57,14 +64,15 @@ class FormatChecks(unittest.TestCase):
             elif args[1:]==('partitionDisk','disk7','MBR','ExFAT','MISTER_SD','R'):
                 self.assertFalse(self.mounted)
                 self.assertEqual(self.device.getvalue(),self.data if self.request.get('eraseMode')=='quick' else bytes(len(self.data)))
-                self.mounted=True
+                self.mounted=self.mounted_after_partition
+            elif args[1:]==('mount','disk7s1'):
+                self.assertFalse(self.mounted)
+                self.mounted=self.mount_succeeds
             elif args[1:]==('list','-plist','disk7'):
                 return plistlib.dumps(dict(AllDisks=self.devices))
             elif args[1:]==('verifyVolume','disk7s1'):
                 self.assertTrue(self.mounted)
                 if self.verify_error: raise ValueError('bad exfat')
-            elif args[1:]==('eject','disk7'):
-                self.mounted=False
             else: self.fail(args)
             return b''
 
@@ -73,9 +81,16 @@ class FormatChecks(unittest.TestCase):
             if self.cancel and kw.get('phase')=='A formatar o cartão completo':
                 self.studio.cancel(self.request['job'],self.cid)
 
+        self.snapshots=[]
+        snapshot=t.snapshot
+        def fresh(disk):
+            result=snapshot(disk)
+            self.snapshots.append((self.final_sync,result))
+            return result
+        stub('snapshot',side_effect=fresh)
         self.select=stub('select',return_value=(self.card,{},[]))
-        stub('physical',return_value=(self.card,{}))
-        stub('partition',return_value=self.volume)
+        self.physical=stub('physical',return_value=(self.card,{}))
+        stub('partition',side_effect=lambda card,suffix:self.volume if self.mounted else dict(self.volume,MountPoint=''))
         stub('info',side_effect=lambda key:dict(Content='FDisk_partition_scheme') if key=='disk7'
              else dict(DeviceIdentifier='disk7s1'))
         stub('launch',side_effect=launch)
@@ -119,13 +134,74 @@ class FormatChecks(unittest.TestCase):
         self.assertFalse(self.studio.running)
         self.assertEqual(self.events[-1][0],expected,self.events)
         for banned in self.banned: banned.assert_not_called()
-        if expected!='done': self.assertNotIn(('eject','disk7'),self.calls)
+        self.assertNotIn('eject',[a[0] for a in self.calls])
+        self.assertNotIn('Já podes retirar o cartão.',repr(self.events))
+        self.assertNotIn('A ejetar o cartão',repr(self.events))
+        if expected=='done':
+            self.assertTrue(self.final_sync)
+            synced,(current,row,volumes)=self.snapshots[-1]
+            self.assertTrue(synced)
+            self.assertEqual(current,self.card)
+            self.assertEqual(row['label'],'MISTER_SD')
+            self.assertNotEqual(row['id'],self.cid)
+            self.assertEqual(self.events[-1][1]['mountedID'],row['id'])
+            self.assertTrue(volumes[1]['MountPoint'])
+            self.assertTrue(self.mounted)
+            self.assertEqual(self.events[-2][1]['phase'],'A confirmar a montagem')
+            self.assertEqual(self.events[-1][1]['phase'],'Cartão formatado e montado')
+            self.assertTrue(self.events[-1][1]['detail'].endswith('Ejeta no Finder antes de retirar o cartão.'))
+        else:
+            self.assertNotIn('done',[kind for kind,kw in self.events])
+            self.assertFalse(any('mountedID' in fields for _,fields in self.events))
 
-    def test_quick_off_checks_geometry_and_ejects(self):
+    def test_quick_off_checks_geometry_and_stays_mounted(self):
         self.request.update(eraseMode='quick',verification='off')
         self.submit('done')
-        self.assertEqual([a[0] for a in self.calls],['unmountDisk','partitionDisk','list','list','eject'])
+        self.assertEqual([a[0] for a in self.calls],['unmountDisk','partitionDisk','list','list'])
         self.assertIn('Sem verificação',self.events[-1][1]['detail'])
+
+    def test_quick_full_mounts_if_needed_after_partition(self):
+        self.request.update(eraseMode='quick',verification='full')
+        self.mounted_after_partition=False
+        self.submit('done')
+        self.assertEqual(self.calls.count(('mount','disk7s1')),1)
+        self.assertLess(self.calls.index(('mount','disk7s1')),self.calls.index(('verifyVolume','disk7s1')))
+
+    def test_full_off_still_confirms_mount_after_sync(self):
+        self.request.update(eraseMode='full',verification='off')
+        self.submit('done')
+        self.assertNotIn(('verifyVolume','disk7s1'),self.calls)
+        self.assertNotIn(('mount','disk7s1'),self.calls)
+        self.assertEqual(self.calls[-1],('list','-plist','disk7'))
+
+    def test_mounted_again_after_volume_check(self):
+        self.after_sync=lambda:setattr(self,'mounted',False)
+        self.submit('done')
+        self.assertEqual(self.calls[-2:],[('mount','disk7s1'),('list','-plist','disk7')])
+
+    def test_mount_unconfirmed_is_not_success(self):
+        self.after_sync=lambda:setattr(self,'mounted',False)
+        self.mount_succeeds=False
+        self.submit('error')
+        self.assertEqual(self.calls.count(('mount','disk7s1')),1)
+
+    def test_changed_volume_never_remounted(self):
+        def change():
+            self.mounted=False
+            self.volume.update(VolumeUUID='changed')
+        self.after_sync=change
+        self.submit('error')
+        self.assertNotIn(('mount','disk7s1'),self.calls)
+
+    def test_renamed_volume_after_sync_is_rejected(self):
+        self.after_sync=lambda:self.volume.update(VolumeName='OTHER')
+        self.submit('error')
+
+    def test_swapped_card_after_sync_is_rejected(self):
+        self.request.update(eraseMode='quick',verification='off')
+        self.after_sync=lambda:setattr(self.physical,'return_value',(dict(self.card,service=99),{}))
+        self.submit('error')
+        self.assertNotIn(('mount','disk7s1'),self.calls)
 
     def test_quick_refuses_bad_layout_even_when_off(self):
         self.request.update(eraseMode='quick',verification='off')
@@ -141,7 +217,7 @@ class FormatChecks(unittest.TestCase):
         self.request.update(eraseMode='quick',verification='data')
         self.submit('done')
         self.assertEqual([a[0] for a in self.calls],
-                         ['unmountDisk','unmountDisk','partitionDisk','list','verifyVolume','list','eject'])
+                         ['unmountDisk','unmountDisk','partitionDisk','list','verifyVolume','list'])
 
     def test_full_data_skips_zero_readback(self):
         self.request.update(verification='data')
@@ -153,7 +229,7 @@ class FormatChecks(unittest.TestCase):
         self.submit('done')
         self.assertEqual(self.events[-1][1]['bytes'],0)
         self.assertEqual([a[0] for a in self.calls],
-                         ['unmountDisk','partitionDisk','list','verifyVolume','list','eject'])
+                         ['unmountDisk','partitionDisk','list','verifyVolume','list'])
         self.assertEqual([a.args[1] for a in self.raw.call_args_list],['r+b'])
         progress=[kw['fraction'] for _,kw in self.events]
         self.assertEqual(progress,sorted(progress))

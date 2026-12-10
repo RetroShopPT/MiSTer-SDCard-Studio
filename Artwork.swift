@@ -7,30 +7,33 @@ extension Color {
     static let studioInk = Color(red:0.034,green:0.046,blue:0.094)
 }
 
+enum StudioBrand {
+    static let credit = "Production Studio by UltimateMiSTer.com"
+
+    static func title(version: String?) -> String {
+        let name = "MiSTer SDCard Studio"
+        guard let version, !version.isEmpty else { return name }
+        // Omit only a zero patch, retaining versions such as 2.7.1 and 2.10.
+        let parts = version.split(separator: ".")
+        let display = parts.count == 3 && parts.last == "0" ? String(version.dropLast(2)) : version
+        return name + " v" + display
+    }
+
+    static let windowTitle = title(version:
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        ?? ProcessInfo.processInfo.environment["MISTER_PREVIEW_VERSION"])
+}
+
 struct BrandStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.scenePhase) private var phase
     var body: some View {
         ZStack {
             LinearGradient(colors:[Color.studioInk,Color(red:0.09,green:0.091,blue:0.20),Color.studioInk],startPoint:.leading,endPoint:.trailing)
-            if let grid = StudioMark.grid {
-                GeometryReader { space in
-                    Image(nsImage:grid).renderingMode(.original).resizable()
-                        .interpolation(.high)
-                        .frame(width:min(840,space.size.width*0.73),height:150)
-                        .mask(LinearGradient(stops:[
-                            .init(color:.clear,location:0), .init(color:.white,location:0.29),
-                            .init(color:.white,location:0.71), .init(color:.clear,location:1)
-                        ],startPoint:.leading,endPoint:.trailing))
-                        .position(x:space.size.width*0.56,y:42)
-                }.accessibilityHidden(true).allowsHitTesting(false)
-            }
             TimelineView(.animation(minimumInterval:0.12,paused:reduce || phase != .active)) { ctx in
                 Landscape(time:reduce ? 0 : ctx.date.timeIntervalSinceReferenceDate)
             }.accessibilityHidden(true).allowsHitTesting(false)
-            GeometryReader { size in
-                let compact = size.size.width < 960
-                HStack(spacing:compact ? 8 : 13) {
+            HStack(spacing:13) {
                 Image(systemName:"sdcard.fill")
                     .font(.system(size:26,weight:.medium)).foregroundStyle(.white)
                     .frame(width:47,height:47)
@@ -39,35 +42,15 @@ struct BrandStrip: View {
                     .overlay(RoundedRectangle(cornerRadius:13).stroke(.white.opacity(0.22),lineWidth:0.8))
                     .accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:3) {
-                    Text("MiSTer SDCard Studio").font(.system(size:compact ? 21 : 24,weight:.bold,design:.rounded))
-                    Text("Production Edition · by RickDangerous (UltimateMiSTer)").font(.system(size:12,weight:.medium))
+                    Text(verbatim: StudioBrand.windowTitle).font(.system(size:24,weight:.bold,design:.rounded))
+                    Text(verbatim: StudioBrand.credit).font(.system(size:12,weight:.medium))
                         .foregroundStyle(Color(red:0.78,green:0.82,blue:0.96))
-                }.lineLimit(1).minimumScaleFactor(0.76)
-                    .frame(width:compact ? 275 : 330,alignment:.leading)
-                // Original cover artwork from Ultimate MiSTer, lit for the dark background.
-                if let cover = StudioMark.ultimate {
-                    ZStack {
-                        Image(nsImage:cover).renderingMode(.template).resizable()
-                            .interpolation(.high).scaledToFit().foregroundStyle(.white)
-                            .offset(y:0.45)
-                        Image(nsImage:cover).renderingMode(.original).resizable()
-                            .interpolation(.high).scaledToFit()
-                            .saturation(1.3).contrast(1.30).brightness(0.60)
-                    }.compositingGroup()
-                        .shadow(color:Color.purple.opacity(0.45),radius:4)
-                        .shadow(color:.black.opacity(0.8),radius:0.7,y:1)
-                        .frame(maxWidth:362,maxHeight:86).scaleEffect(1.07)
-                        .offset(y:1).frame(maxWidth:.infinity)
-                        .accessibilityLabel("Ultimate MiSTer FPGA")
-                } else {
-                    Text("Ultimate MiSTer").bold().frame(maxWidth:.infinity)
-                }
-                StudioMark(image:StudioMark.mister,title:"MiSTer FPGA").frame(width:compact ? 84 : 110,height:39)
+                }.fixedSize()
+                Spacer(minLength:20)
+                StudioMark(image:StudioMark.mister,title:"MiSTer FPGA").frame(width:110,height:39)
                 Rectangle().fill(.white.opacity(0.24)).frame(width:1,height:27)
-                StudioMark(image:StudioMark.xtreme,title:"XTREME").frame(width:compact ? 97 : 124,height:32)
-                }.environment(\.colorScheme,.dark).foregroundStyle(.white)
-                    .padding(.horizontal,compact ? 14 : 25).frame(height:86)
-            }
+                StudioMark(image:StudioMark.xtreme,title:"XTREME").frame(width:124,height:32)
+            }.environment(\.colorScheme,.dark).foregroundStyle(.white).padding(.horizontal,25)
         }.frame(height:86).clipped()
     }
 }
@@ -76,13 +59,24 @@ private struct Landscape: View {
     let time: Double
     var body: some View {
         Canvas { c,s in
-            let w = s.width, h = s.height, mid = w*0.554
+            let w = s.width, h = s.height, mid = w*0.565
+            let sky = CGRect(x:mid-178,y:-64,width:356,height:270)
+            c.fill(Path(ellipseIn:sky),with:.radialGradient(Gradient(colors:[.purple.opacity(0.61),.purple.opacity(0)]),
+                center:CGPoint(x:mid,y:h),startRadius:2,endRadius:132))
             for i in 0..<100 {
                 let x = (Double(i*719) + time * Double(i%3+1) * 2).truncatingRemainder(dividingBy:w)
                 let y = Double(i*139 % 79)
                 let dot: CGFloat = i%9 == 0 ? 1.7 : 1
-                let alpha: Double = x < 402 || x > w-300 ? 0.14 : 0.08
+                let alpha: Double = x < 402 || x > w-300 ? 0.14 : 0.62
                 c.fill(Path(CGRect(x:x,y:y,width:dot,height:dot)),with:.color(.white.opacity(alpha)))
+            }
+            let r = min(22.0,(w-710)/8.0)
+            if r > 5 {
+                for j in 0..<13 {
+                    let dx = sqrt(1-pow((Double(j)-6.0)/6.5,2))*r
+                    let color = Color(hue:0.10-Double(j)*0.014,saturation:0.8,brightness:1)
+                    c.fill(Path(CGRect(x:mid-dx,y:h-16-2*r+Double(j)*r/6.5,width:dx*2,height:r/7.9)),with:.color(color))
+                }
             }
             // Relevo vetorial inspirado nos gráficos de linhas das demos de 16 bits.
             for d in 0..<9 {
@@ -92,7 +86,7 @@ private struct Landscape: View {
                     let a = (0.5+0.5*cos(x/182 * .pi))
                     let b = exp(-pow((abs(x)-64)/36,2))
                     let z = Double(d)*0.19
-                    let dy = a*(2+sin(x/20+z)) + b*(5 + sin(x/9-z) + 0.5*cos(x/3))
+                    let dy = a*(9+3*sin(x/20+z)) + b*(25 + 5*sin(x/9-z) + 2*cos(x/3))
                     let p = CGPoint(x:mid+x,y:h - dy*(1-Double(d)/11.0) + Double(d)*0.4)
                     if i==0 { line.move(to:p) } else { line.addLine(to:p) }
                 }
@@ -103,7 +97,7 @@ private struct Landscape: View {
                     c.fill(fill,with:.color(.studioInk))
                 }
                 let a = Color(hue:0.52+Double(d)*0.045,saturation:0.74,brightness:1)
-                c.stroke(line,with:.color(a.opacity(0.45-Double(d)*0.04)),lineWidth:0.8)
+                c.stroke(line,with:.color(a.opacity(0.8-Double(d)*0.055)),lineWidth:0.8)
             }
             for (i,col) in [Color.pink,.orange,.yellow,.mint,.cyan].enumerated() {
                 let x = Double(i)*27.0 + 25
@@ -168,8 +162,6 @@ private struct StudioMark: View {
     let title: String
     @Environment(\.colorScheme) private var scheme
     static let mister = load("MiSTer", "svg")
-    static let grid = load("UltimateGrid", "png")
-    static let ultimate = load("UltimateMiSTer", "png")
     static let xtreme = load("XTREME", "png")
 
     private static func load(_ name: String, _ ext: String) -> NSImage? {
@@ -209,7 +201,7 @@ private let spectrumInk: [Color] = [
 extension Lane {
     var unverifiedResult: Bool { write && !backup && state == "done" && verification == .off }
     var ejectionNotice: String {
-        L(fullFormat ? "Ejetado · sem verificação do volume" : "Ejetado · sem verificação dos dados")
+        L(fullFormat ? "Montado · sem verificação do volume" : "Ejetado · sem verificação dos dados")
     }
     // The access probe reports 0.11. The first surface-write event starts at 0.12.
     // Preserve the last known progress once formatting or backup reading has begun.

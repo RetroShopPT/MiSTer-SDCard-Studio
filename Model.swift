@@ -581,6 +581,21 @@ final class StudioModel: NSObject, ObservableObject {
             lastCardIDs = ids
         }
         cards = next
+        // The same reader may now hold another card. Only an exact post-format
+        // identity can carry the selection into a separate, newly approved job.
+        if mode == .single, !busy, let completed = lanes[singleID],
+           completed.fullFormat, completed.state == "done",
+           let mounted = completed.mountedID, !mounted.isEmpty,
+           let match = next.first(where:{ $0.id == mounted && $0.disk == completed.card.disk &&
+               $0.reader == completed.card.reader && $0.bus == completed.card.bus &&
+               $0.capacity == completed.card.capacity && $0.label == "MISTER_SD" }) {
+            dismiss(completed)
+            singleID = match.id
+            append(L("Cartão montado e selecionado para continuar."), for:match)
+            if completed.eraseMode == .full {
+                append(L("Escolhe Quick Format para continuar sem repetir a escrita de zeros."), for:match)
+            }
+        }
         for row in next {
             for l in Array(lanes.values) where l.card.disk == row.disk && l.id != row.id && !l.active {
                 dismiss(l)
@@ -633,6 +648,7 @@ final class StudioModel: NSObject, ObservableObject {
         l.eta = message.eta
         l.detail = message.detail ?? ""
         l.receipt = message.receipt ?? ""
+        if l.fullFormat && message.kind == "done" { l.mountedID = message.mountedID }
         if !l.accessTest, !l.fullFormat, l.cloneSource == nil, ["Origem verificada","Origem em memória","Imagem verificada","Imagem em memória"].contains(l.phaseKey) || message.kind == "verified" { cached = true }
         if message.kind == "progress" {
             lanes[cid] = l
