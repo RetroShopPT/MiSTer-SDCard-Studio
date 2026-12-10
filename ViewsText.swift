@@ -1,5 +1,8 @@
 // Português → inglês, espanhol, francês. Os nomes dos produtos são comuns.
 let viewsText: [String:[String]] = [
+    "Ejetar": ["Eject","Expulsar","Éjecter"],
+    "Ejetar %@": ["Eject %@","Expulsar %@","Éjecter %@"],
+    "Não foi possível ejetar. Mantém o cartão ligado e fecha os ficheiros abertos.": ["Could not eject. Keep the card connected and close any open files.","No se pudo expulsar. Mantén la tarjeta conectada y cierra los archivos abiertos.","Éjection impossible. Laissez la carte connectée et fermez les fichiers ouverts."],
     "Completa": ["Full", "Completa", "Complète"],
     "Só dados gravados": ["Written data only", "Solo datos grabados", "Données écrites uniquement"],
     "Desligada": ["Off", "Desactivada", "Désactivée"],

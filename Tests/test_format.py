@@ -149,7 +149,7 @@ class FormatChecks(unittest.TestCase):
             self.assertTrue(self.mounted)
             self.assertEqual(self.events[-2][1]['phase'],'A confirmar a montagem')
             self.assertEqual(self.events[-1][1]['phase'],'Cartão formatado e montado')
-            self.assertTrue(self.events[-1][1]['detail'].endswith('Ejeta no Finder antes de retirar o cartão.'))
+            self.assertTrue(self.events[-1][1]['detail'].endswith('Usa Ejetar ou o Finder antes de retirar o cartão.'))
         else:
             self.assertNotIn('done',[kind for kind,kw in self.events])
             self.assertFalse(any('mountedID' in fields for _,fields in self.events))

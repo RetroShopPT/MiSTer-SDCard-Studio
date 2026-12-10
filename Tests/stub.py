@@ -49,6 +49,20 @@ for line in sys.stdin:
         assert actual==expected,(p['op'],actual,expected)
     else:
         assert not {'eraseMode','verification','approved'}.intersection(p)
+    if p['op']=='eject':
+        assert set(p)=={'op','job','language','cid','disk'} and p['language']=='en'
+        assert any(row['id']==p['cid'] and row['disk']==p['disk'] for row in listed)
+        reply('ejected',job='stale',cid=p['cid'],state='done')
+        reply('ejected',job=p['job'],cid='wrong',state='done')
+        if p['disk']=='fake1':
+            reply('ejected',job=p['job'],cid=p['cid'],state='error',detail='busy')
+        elif p['disk']=='fake3':
+            reply('rejected',job=p['job'],detail='busy')
+        else:
+            assert p['disk']=='fake2'
+            listed=[row for row in listed if row['id']!=p['cid']]
+            reply('ejected',job=p['job'],cid=p['cid'],state='done',detail='Cartão ejetado.')
+        continue
     if p['op']=='list':
         reply('cards',cards=listed)
     elif p['op']=='fullFormat':
@@ -59,7 +73,7 @@ for line in sys.stdin:
         reply('progress',job=p['job'],cid='falso0',fraction=.995,phase='A confirmar a montagem',detail='MISTER_SD · exFAT')
         listed[0]=dict(rows[0],id='mounted-same-reader',label='MISTER_SD')
         reply('done',job=p['job'],cid='falso0',fraction=1,phase='Cartão formatado e montado',mountedID=listed[0]['id'],
-              detail='MISTER_SD · exFAT · Sem instalação MiSTer. · Ejeta no Finder antes de retirar o cartão.',bytes=0)
+              detail='MISTER_SD · exFAT · Sem instalação MiSTer. · Usa Ejetar ou o Finder antes de retirar o cartão.',bytes=0)
     elif p['op']=='probeAccess':
         assert set(p)=={'op','language','items','job'} and len(p['items'])==1
         item=p['items'][0]

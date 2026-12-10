@@ -55,6 +55,14 @@ struct StudioView: View {
             else if backup { backupControls }
             else { controls }
         }
+        .overlay(alignment:.top) {
+            if !model.ejectNotice.isEmpty {
+                Label(model.ejectNotice,systemImage:"eject.fill")
+                    .font(.headline).padding(.horizontal,16).padding(.vertical,9)
+                    .background(.regularMaterial,in:Capsule()).shadow(radius:5).padding(.top,12)
+                    .allowsHitTesting(false)
+            }
+        }
         .background(Color(nsColor:.windowBackgroundColor))
         .frame(minWidth:830,minHeight:610)
         .sheet(item:$approval) { plan in ApprovalSheet(model:model,plan:plan) }

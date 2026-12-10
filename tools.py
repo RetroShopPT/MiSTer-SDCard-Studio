@@ -320,7 +320,17 @@ def report(phase, fraction, detail):
     emit('progress', phase=phase, fraction=fraction, detail=detail)
 
 def launch(*args):
-    p = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # Limit only read-only metadata queries during discovery or manual
+    # identification. Never interrupt diskutil eject or a write operation.
+    limit = (12 if args[:2] in ((DU,'info'),(DU,'list')) and
+             getattr(_streaming,'discovering',False) else None)
+    try:
+        p = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=limit)
+    except subprocess.TimeoutExpired as exc:
+        # RuntimeError escapes the ordinary unsupported-volume filter, so the
+        # user sees a failed scan rather than an empty list or a false success.
+        raise RuntimeError('O macOS demorou a identificar os discos. Mantém o cartão ligado e tenta atualizar.') from exc
     if p.returncode:
         msg=(p.stderr or p.stdout).decode('utf-8','replace').strip()[-650:]
         raise ValueError(f'{Path(args[0]).name} {args[1]} ({p.returncode}) — {msg}')
@@ -1130,7 +1140,7 @@ def _format_card(card,cid,session):
     checkpoint()
     emit('done',phase='Cartão formatado e montado',fraction=1,bytes=0,mountedID=mounted_id,
          detail='MISTER_SD · exFAT · Sem instalação MiSTer. · '+
-                ('' if verify else 'Sem verificação do destino. · ')+'Ejeta no Finder antes de retirar o cartão.')
+                ('' if verify else 'Sem verificação do destino. · ')+'Usa Ejetar ou o Finder antes de retirar o cartão.')
 
 
 def install_boot(card,cid,image,session,raw=None):
@@ -1602,6 +1612,7 @@ class Studio:
             self.scanning=True
             exclude=list(self.running)
         def work():
+            _streaming.discovering=True
             try:
                 if clone:
                     sources,targets=clone_cards(exclude)
@@ -1618,6 +1629,8 @@ class Studio:
                 with self.lock:
                     self.scanning=False
                     emit('cloneScanError' if clone else 'backupScanError' if backup else 'scanError',detail=_interrupt_text(e))
+            finally:
+                _streaming.discovering=False
         self.pool.submit(work)
 
     def finish(self,unit):
@@ -1838,6 +1851,37 @@ class Studio:
             self.finish(unit)
             _streaming.ack=False
             _streaming.job=None
+
+    def eject(self,p):
+        require(set(p)=={'op','job','cid','disk','language'} and p['op']=='eject'
+                and isinstance(p['job'],str)
+                and re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',p['job'])
+                and p['language'] in ('pt','en','es','fr'),'Pedido inválido.')
+        key,cid,disk=p['job'],p['cid'],p['disk']
+        require(isinstance(cid,str) and re.fullmatch('[0-9a-f]{64}',cid)
+                and isinstance(disk,str) and re.fullmatch('disk[1-9][0-9]*',disk),'Identificação inválida.')
+        # Serialize with scans and job admission. No helper, force option or raw access.
+        with self.lock:
+            require(not self.running and not self.scanning,'Há cartões em preparação.')
+            try:
+                _streaming.discovering=True
+                with _lock_disk(disk):
+                    card,_,volumes=select(disk,cid)
+                    require(card['disk']==disk,'Identificação inválida.')
+                    if self.source is not None and self.source.exists():
+                        check_source_location(self.source,volumes)
+                    same(card)
+                    try:
+                        launch(DU,'eject',disk)
+                    except (OSError,ValueError) as exc:
+                        raise ValueError('Ejeção não confirmada. Verifica o leitor no Finder. · '+_interrupt_text(exc)) from exc
+            except Exception as exc:
+                emit('ejected',job=key,cid=cid,state='error',detail=_interrupt_text(exc))
+                return
+            finally:
+                _streaming.discovering=False
+            self.clone_ticket=None
+            emit('ejected',job=key,cid=cid,state='done',detail='Cartão ejetado.')
 
     def start_access(self,p):
         require(set(p)=={'op','job','items','language'} and p['op'] in ('testAccess','probeAccess')
@@ -2092,6 +2136,7 @@ class Studio:
         elif op=='listBackup': self.scan(backup=True)
         elif op=='listClone': self.scan(clone=True)
         elif op in ('analyseClone','clone'): self.start_clone(p)
+        elif op=='eject': self.eject(p)
         elif op=='fullFormat': self.start_format(p)
         elif op in ('testAccess','probeAccess'): self.start_access(p)
         elif op=='backup': self.start_backup(p)

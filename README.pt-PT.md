@@ -1,8 +1,8 @@
-# MiSTer SDCard Studio v2.8.0 · Build 35 · Manual
+# MiSTer SDCard Studio v2.8.0 · Build 36 · Manual
 
 **Production Studio by UltimateMiSTer.com**
 
-[Resumo](README.md) · [Código-fonte da build 35](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0.zip) · [English manual](Guide-EN.md) · [Tutorial ilustrado](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28035)
+[Resumo](README.md) · [Código-fonte da build 36](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0-build.36.zip) · [English manual](Guide-EN.md) · [Tutorial ilustrado](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28036)
 
 > **Pré-lançamento para testes.** Compila o projeto no Xcode. Começa por um cartão de teste sem dados importantes e conserva o original até confirmares que a cópia arranca na DE10-Nano. Os ensaios automáticos usam cartões simulados.
 
@@ -102,6 +102,14 @@ Se saltares ou parares a releitura, o **Histórico** e o CSV exportado indicam *
 
 Estes controlos alteram apenas a releitura final dos dados. Mantêm-se as verificações da origem, da identidade do cartão e do arranque, quando aplicáveis. A formatação e as passagens de zeros mantêm as opções iniciais. O **Backup** verifica sempre a imagem guardada e a formatação isolada em exFAT usa as opções confirmadas antes do início.
 
+## Ejetar um cartão
+
+Em **Um cartão**, clica em **⏏ Ejetar** no canto superior direito do painel do cartão. Podes fazê-lo depois de **Verificar sem gravar**, de uma formatação isolada ou sempre que o cartão selecionado estiver livre. Em **Vários cartões**, espera que todas as operações terminem e usa o ícone de ejeção do cartão pretendido.
+
+![Botão Ejetar à direita depois da verificação da origem](docs/Eject-PT.png)
+
+Aguarda a mensagem **Ejetado · pronto a retirar** antes de desligar o leitor. A ejeção não verifica os ficheiros no destino nem acrescenta uma gravação ao Histórico. **Origem verificada** refere-se aos ficheiros originais. Se o leitor estiver ocupado, mantém o cartão ligado, fecha os ficheiros abertos e tenta de novo. Se o macOS demorar a identificar os discos, aguarda a pesquisa seguinte ou clica em **Atualizar**. A aplicação nunca força a ejeção.
+
 ## Formatar um cartão vazio
 
 Usa esta operação para obter um único volume exFAT com o nome `MISTER_SD`, sem arranque MiSTer. **Tanto Quick Format como Formatação completa deixam o cartão montado no Mac quando usados apenas para formatar.**
@@ -114,7 +122,7 @@ Se o objetivo é instalar, restaurar ou clonar, podes passar diretamente à oper
 4. A app cria uma tabela MBR com uma única partição exFAT e confirma a estrutura. Se a verificação estiver ativa, verifica também o volume. A última etapa é **Montagem**. Aguarda a mensagem **Cartão formatado e montado**.
 5. Para continuar a preparar o cartão, deixa-o no leitor. Confirma que `MISTER_SD` está disponível como destino, escolhe a origem e usa **Verificar sem gravar** antes de **Preparar cartão…**. A gravação requer uma nova confirmação.
 
-> **Antes de retirar o cartão ou desligar o leitor**, ejeta `MISTER_SD` no Finder e aguarda que desapareça da barra lateral. O fim da formatação independente confirma que o cartão está montado e disponível para usar.
+> **Antes de retirar o cartão ou desligar o leitor**, clica em **Ejetar** no painel de `MISTER_SD` e aguarda a confirmação. Também podes ejetá-lo no Finder. O fim da formatação independente confirma que o cartão está montado e disponível para usar.
 
 Uma interrupção pode obrigar a repetir a formatação. A formatação independente fica fora do total de cartões preparados.
 
@@ -240,9 +248,9 @@ A releitura final estava desligada ou foi omitida ou interrompida. A ejeção, p
 
 ## Acerca do MiSTer SDCard Studio
 
-Abre **MiSTer SDCard Studio → Acerca do MiSTer SDCard Studio** para confirmar a versão e o número da compilação. Se tiveres várias cópias no Mac, procura **v2.8.0 · Build 35**. A linha de créditos diz «Developed by Ricardo Saraiva».
+Abre **MiSTer SDCard Studio → Acerca do MiSTer SDCard Studio** para confirmar a versão e o número da compilação. Se tiveres várias cópias no Mac, procura **v2.8.0 · Build 36**. A linha de créditos diz «Developed by Ricardo Saraiva».
 
-<img src="docs/About.png" width="420" alt="Janela Acerca do MiSTer SDCard Studio v2.8.0, build 35, com o nome de Ricardo Saraiva">
+<img src="docs/About.png" width="420" alt="Janela Acerca do MiSTer SDCard Studio v2.8.0, build 36, com o nome de Ricardo Saraiva">
 
 **Contacto** · [sales@ultimatemister.com](mailto:sales@ultimatemister.com) · [WhatsApp](https://wa.me/351924314187) · [UltimateMiSTer.com](https://ultimatemister.com/)
 
@@ -270,4 +278,5 @@ Os testes usam ficheiros temporários, canais UNIX e discos virtuais em memória
 - **2.6.1 de desenvolvimento** registou o erro `-69673` na verificação do exFAT após a formatação isolada. Numa operação separada, a instalação a partir de ficheiros passou na verificação SHA-256 e o cartão foi ejetado.
 - **2.7.0 (build 32)** verificou o exFAT, montou o cartão e voltou a selecioná-lo após um Quick Format isolado num Mac com leitor SD integrado. Na instalação seguinte, os 27 541 ficheiros passaram na verificação SHA-256 e a aplicação ejetou o cartão. O erro `-69673` ainda pode ocorrer noutras tentativas. Falta validar em equipamento real o backup, o restauro, a clonagem com dois leitores e o arranque na DE10-Nano.
 - **As builds 33 e 34** incluem o teste automático de leitura. Os testes simulados abrangem a remoção, a reinserção, o adiamento da autorização até à preparação, leituras incompletas e trocas de cartão. Falta testar em equipamento real uma gravação completa com a autorização adiada até à preparação.
-- **2.8.0 (build 35)** inclui testes simulados da mudança de verificação durante a cópia, da interrupção da releitura e do registo de dados não verificados. Falta validar estes controlos num cartão físico.
+- **2.8.0 (build 35)** concluiu uma cópia de 27 541 ficheiros num cartão físico e ejetou-o depois de se desligar a verificação durante a cópia. Os dados no destino ficaram por verificar. A interrupção de uma releitura já iniciada foi testada em simulação.
+- **Build 36** acrescenta a ejeção manual. Os testes simulam um leitor ocupado, a troca do cartão, erros do macOS e um clique durante a pesquisa. Falta testar a ejeção manual num cartão físico.

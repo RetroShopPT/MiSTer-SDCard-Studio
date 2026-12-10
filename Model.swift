@@ -68,7 +68,7 @@ final class StudioModel: NSObject, ObservableObject {
     // Single-target jobs own the reader until finish() schedules a fresh scan.
     // Multi Card must keep discovering other readers while its lanes run.
     var canScanReaders: Bool {
-        !stopping && (mode == .multi || !busy) && !running.contains(where: { $0.accessTest })
+        !stopping && ejection == nil && (mode == .multi || !busy) && !running.contains(where: { $0.accessTest })
     }
     @Published var refreshing = false
     let history: HistoryStore
@@ -184,13 +184,76 @@ final class StudioModel: NSObject, ObservableObject {
 
 
     var running: [Lane] { lanes.values.filter(\.active) }
-    var busy: Bool { !running.isEmpty }
+    private struct Ejection {
+        let job: String
+        let card: SDCard
+    }
+    @Published private var ejection: Ejection?
+    @Published private(set) var ejectNotice = ""
+    private var clearNotice: Task<Void,Never>?
+    var busy: Bool { ejection != nil || !running.isEmpty }
+    func isEjecting(_ c:SDCard) -> Bool { ejection?.card.id == c.id }
+    func canEject(_ c:SDCard) -> Bool {
+        guard !busy, !stopping, !refreshing, !downloading, !manualScan,
+              mode == .multi || (mode == .single && singleID == c.id),
+              child?.isRunning == true else { return false }
+        return cards.contains { $0.id == c.id && $0.disk == c.disk }
+    }
+    // No write receipt, access probe or history entry. The engine independently
+    // resolves this exact identity and refuses an occupied or replaced reader.
+    func eject(_ c:SDCard) {
+        guard canEject(c) else { return }
+        let pending = Ejection(job:UUID().uuidString,card:c)
+        error = ""
+        ejectNotice = ""
+        ejection = pending
+        append(L("A ejetar o cartão")+" · "+c.displayLabel,for:c)
+        syncActivity()
+        if !scanning { sendEjection(pending) }
+    }
+    private func sendEjection(_ pending:Ejection) {
+        let c = pending.card
+        if !send(["op":"eject","job":pending.job,"cid":c.id,"disk":c.disk,"language":StudioLanguage.code]) {
+            finishEjection(StudioEvent(kind:"rejected",job:pending.job))
+        }
+    }
+    private func finishEjection(_ message:StudioEvent) {
+        guard let pending = ejection, message.job == pending.job,
+              message.kind == "rejected" || message.cid == pending.card.id else { return }
+        let card = pending.card
+        ejection = nil
+        if message.kind == "ejected" && message.state == "done" {
+            let note = L("Ejetado · pronto a retirar")
+            append(note+" · "+card.displayLabel,for:card)
+            cards.removeAll { $0.id == card.id }
+            checked.remove(card.id)
+            readChecks.removeValue(forKey:card.id)
+            lanes.removeValue(forKey:card.id)
+            if filter == card.id { filter = "" }
+            if singleID == card.id { singleID = "" }
+            // Never transfer a user's selection to another connected card.
+            if mode == .single && !cards.isEmpty { explicitTarget = true }
+            clearNotice?.cancel()
+            ejectNotice = card.disk+" · "+note
+            clearNotice = Task { [weak self] in
+                do { try await Task.sleep(for:.seconds(6)) } catch { return }
+                self?.ejectNotice = ""
+            }
+        } else {
+            let note = L("Não foi possível ejetar. Mantém o cartão ligado e fecha os ficheiros abertos.")
+            let reason = E(message.detail ?? "")
+            error = card.disk+" · "+note+(reason.isEmpty ? "" : " "+reason)
+            append(note+(reason.isEmpty ? "" : " "+reason),for:card)
+        }
+        syncActivity()
+        refresh()
+    }
     var chosen: [SDCard] {
         cards.filter { !(lanes[$0.id]?.active ?? false) && (mode == .multi ? checked.contains($0.id) : singleID == $0.id) }
     }
     var canStart: Bool {
         mode != .backup && mode != .clone && source != nil && !downloading && !refreshing && !chosen.isEmpty && chosen.count + running.count <= 8
-            && (mode == .multi || !busy) && (child?.isRunning ?? false)
+            && ejection == nil && (mode == .multi || !busy) && (child?.isRunning ?? false)
     }
     var canBackup: Bool {
         mode == .backup && !busy && !downloading && !refreshing && !scanning &&
@@ -283,6 +346,7 @@ final class StudioModel: NSObject, ObservableObject {
     }
     func shutdown() {
         stopping = true
+        clearNotice?.cancel()
         refreshTask?.cancel()
         scanTimer?.cancel()
         try? pipe?.close()
@@ -350,7 +414,7 @@ final class StudioModel: NSObject, ObservableObject {
         cards.contains(where: { $0.id == c.id }) && lanes[c.id]?.active != true
     }
     func toggle(_ c: SDCard) {
-        guard selectable(c) else { return }
+        guard ejection == nil, selectable(c) else { return }
         if checked.contains(c.id) { checked.remove(c.id) }
         else if checked.union(running.map(\.id)).count < 8 { checked.insert(c.id) }
     }
@@ -608,6 +672,8 @@ final class StudioModel: NSObject, ObservableObject {
         child = nil
         pipe = nil
         if stopping { return }
+        ejection = nil
+        syncActivity()
         scanning = false
         manualScan = false
         refreshing = false
@@ -624,6 +690,9 @@ final class StudioModel: NSObject, ObservableObject {
     func updateCards(_ available: [SDCard], successfulScan: Bool = true) {
         let activeDisks = Set(running.map{$0.card.disk})
         let next = available.filter { !activeDisks.contains($0.disk) }.sorted { $0.disk.localizedStandardCompare($1.disk) == .orderedAscending }
+        if !ejectNotice.isEmpty && next.contains(where:{ ejectNotice.hasPrefix($0.disk+" · ") }) {
+            ejectNotice = ""
+        }
         let ids = next.map(\.id)
         let review = Set(running.filter{!$0.write}.map(\.id))
         checked.formIntersection(Set(ids).union(review))
@@ -681,10 +750,28 @@ final class StudioModel: NSObject, ObservableObject {
             if !line.isEmpty { append(String(line.prefix(450))) }
             return
         }
+        if message.kind == "ejected" || (message.kind == "rejected" && ejection != nil && message.job == ejection?.job) {
+            finishEjection(message)
+            return
+        }
         switch message.kind {
         case "cards", "scanError", "backupCards", "backupScanError", "cloneCards", "cloneScanError":
             scanning = false
             defer { if !scanning && manualScan { manualScan = false } }
+            // If the user clicked while an automatic scan was in flight, wait
+            // for that scan and recheck the exact disk before sending anything.
+            if let pending = ejection {
+                scanAgain = false
+                if message.kind == "cards", message.cards?.contains(where:{
+                    $0.id == pending.card.id && $0.disk == pending.card.disk
+                }) == true {
+                    sendEjection(pending)
+                } else {
+                    finishEjection(StudioEvent(kind:"rejected",job:pending.job,
+                        detail:"Cartão removido ou não elegível. Atualiza a lista."))
+                }
+                return
+            }
             // Uma pesquisa anterior à mudança de modo nunca fornece cartões à outra função.
             if message.kind.hasPrefix("backup") != (mode == .backup) || message.kind.hasPrefix("clone") != (mode == .clone) {
                 scanAgain = false

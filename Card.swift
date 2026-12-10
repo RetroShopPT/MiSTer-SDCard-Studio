@@ -9,6 +9,7 @@ struct SDCard: Codable, Hashable, Identifiable {
 struct StudioEvent: Decodable {
     let kind: String
     var job: String?
+    var state: String?
     var cid: String?
     var phase: String?
     var detail: String?

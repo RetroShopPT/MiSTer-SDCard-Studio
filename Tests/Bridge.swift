@@ -166,7 +166,7 @@ final class UserDefaults {
         precondition(model.running.count == 1 && model.mode == .single)
         try await wait { !model.busy }
         precondition(model.primary?.state == "done" && model.primary?.pct == 100)
-        precondition(model.primary?.detailKey == "MISTER_SD · exFAT · Sem instalação MiSTer. · Ejeta no Finder antes de retirar o cartão.")
+        precondition(model.primary?.detailKey == "MISTER_SD · exFAT · Sem instalação MiSTer. · Usa Ejetar ou o Finder antes de retirar o cartão.")
         precondition(model.history.todayDone == 3 && model.history.todayErrors == 1 && model.history.todayBytes == 3*8807035218)
         precondition(model.primary?.phase == "Card formatted and mounted")
         let formattedLane = model.primary!
@@ -331,6 +331,36 @@ final class UserDefaults {
         precondition(export.contains("Data not verified") && export.contains("Readback stopped.") && export.contains("12345"))
         precondition(reloaded.todayBytes == oldBytes+12345)
         print("Live readback OK · two concurrent cards · skip, re-enable and stop · stale action rejected · CSV and verified bytes checked")
+        let beforeEject = model.history.todayBytes
+        model.refresh()
+        try await wait { !model.busy && !model.scanning && model.cards.count == 4 }
+        let retained = model.cards.first { $0.disk == "fake1" }!
+        let refused = model.cards.first { $0.disk == "fake3" }!
+        let removable = model.cards.first { $0.disk == "fake2" }!
+        model.checked = [retained.id,refused.id,removable.id]
+        model.eject(retained)
+        model.eject(removable)
+        precondition(model.busy && !model.canStart && model.isEjecting(retained) && !model.canScanReaders)
+        try await wait { !model.busy && !model.scanning }
+        precondition(model.error.contains("busy") && model.ejectNotice.isEmpty && model.cards.count == 4)
+        model.eject(refused)
+        try await wait { !model.busy && !model.scanning }
+        precondition(model.error.contains("fake3") && model.checked.contains(refused.id))
+        model.switchMode(.single)
+        try await wait { !model.busy && !model.scanning && !model.refreshing }
+        model.chooseDestination(removable.id)
+        try await wait { !model.busy && !model.scanning && model.readAccess == .confirmed }
+        precondition(!model.canEject(retained) && model.canEject(removable))
+        let priorCache = model.cached
+        model.refresh()
+        precondition(model.scanning)
+        model.eject(removable)
+        precondition(model.busy && !model.canStart && model.fullFormatPlan == nil && !model.canTestAccess)
+        try await wait { !model.busy && !model.scanning && model.cards.count == 3 }
+        precondition(model.singleID.isEmpty && !model.canEject(removable) && model.readAccess == nil)
+        precondition(model.ejectNotice.contains("fake2") && model.history.todayBytes == beforeEject)
+        precondition(model.history.todayDone == 7 && model.history.todayErrors == 1 && model.cached == priorCache)
+        print("Eject OK · single and multi · stale replies, double click, refusal, success, history and source")
         print("Auto access OK · read-only · one check per insertion · deferred permission · no automatic writes")
     }
 }

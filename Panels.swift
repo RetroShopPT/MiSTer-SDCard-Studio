@@ -178,6 +178,7 @@ struct LanePanel: View {
         return .primary
     }
     private var status: String {
+        if model.isEjecting(c) { return L("A ejetar o cartão") }
         if lane.cancelling { return L("A parar em segurança…") }
         if lane.unverifiedResult { return lane.ejectionNotice }
         if lane.fullFormat { return lane.phase }
@@ -245,6 +246,20 @@ struct LanePanel: View {
 
     @ViewBuilder var rowActions: some View {
         HStack(spacing:10) {
+            if !backup && !lane.active && model.selectable(c) {
+                Button { model.eject(c) } label: {
+                    HStack(spacing:5) {
+                        Image(systemName:"eject.fill")
+                            .opacity(model.isEjecting(c) ? 0 : 1)
+                            .overlay { if model.isEjecting(c) { ProgressView().controlSize(.mini) } }
+                        if single { Text(L("Ejetar")) }
+                    }
+                }
+                .fixedSize()
+                .disabled(!model.canEject(c))
+                .accessibilityLabel(L("Ejetar %@").replacingOccurrences(of:"%@",with:c.displayLabel+" · "+c.disk))
+                .help(L("Ejetar %@").replacingOccurrences(of:"%@",with:c.displayLabel+" · "+c.disk))
+            }
             if !single && lane.hasReadbackControl {
                 ReadbackButton(model:model,lane:lane) {
                     HStack(spacing:3) {

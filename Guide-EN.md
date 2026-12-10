@@ -1,8 +1,8 @@
-# MiSTer SDCard Studio v2.8.0 · Build 35 · User manual
+# MiSTer SDCard Studio v2.8.0 · Build 36 · User manual
 
 **Production Studio by UltimateMiSTer.com**
 
-[Overview](README.md) · [Download build 35 source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0.zip) · [Manual em português](README.pt-PT.md) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28035)
+[Overview](README.md) · [Download build 36 source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0-build.36.zip) · [Manual em português](README.pt-PT.md) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28036)
 
 **Apple Silicon · macOS 14 or later · Xcode · English / Português / Español / Français**
 
@@ -97,6 +97,14 @@ If you skip or stop readback, **History** and the exported CSV show **Data not v
 
 These controls change only the final data readback. The source, card identity and required boot checks still run. The original format and zero-pass settings stay fixed. **Backup** always verifies its saved image, and the standalone exFAT formatter uses the settings confirmed before it starts.
 
+## Eject a card
+
+In **Single Card**, click **⏏ Eject** at the top right of the card panel. It works after **Verify without writing** or a standalone format, and whenever the selected card is idle. In **Multi Card**, wait until all jobs finish, then click the eject icon on the specific card.
+
+![Eject at the upper right after a successful source check](docs/Eject-EN.png)
+
+Wait for **Ejected · safe to remove** before disconnecting. Ejecting does not check the files on the card or add a completed write to History. **Source verified** refers to the original files. If the reader is busy, keep the card connected, close open files and retry. If macOS takes too long to identify a disk, wait for the next scan or click **Refresh**. Studio never forces an ejection.
+
 ## Leave a card empty
 
 Use this operation to create one empty exFAT volume named **MISTER_SD**, without a MiSTer bootloader. **Both Quick Format and Full Format leave the card mounted on the Mac when used as standalone operations.**
@@ -109,7 +117,7 @@ If your goal is to install, restore or clone, you can go straight to that workfl
 4. Studio creates an MBR partition table with one exFAT volume and checks its layout. It also checks the file system unless verification is **Off**. The final step is **Mount**. Wait for **Card formatted and mounted**.
 5. To prepare the same card, leave it in the reader. Check that **MISTER_SD** is available as a target, choose a source and run **Verify without writing** before selecting **Prepare card…**. Writing requires a new confirmation.
 
-> **Before removing the card or disconnecting the reader**, eject **MISTER_SD** in Finder and wait for it to disappear from the sidebar. A successful standalone format leaves the volume mounted and ready to use.
+> **Before removing the card or disconnecting the reader**, click **Eject** on the **MISTER_SD** panel and wait for confirmation. You can also eject it in Finder. A successful standalone format leaves the volume mounted and ready to use.
 
 Formatting alone does not count towards the number of prepared cards.
 
@@ -230,9 +238,9 @@ Keep the original. Verify the source, use a different reader or spare card and r
 
 ## About MiSTer SDCard Studio
 
-Open **MiSTer SDCard Studio → About MiSTer SDCard Studio** to check your version and build. If you have several copies on your Mac, look for **v2.8.0 · Build 35**. The credits read “Developed by Ricardo Saraiva”.
+Open **MiSTer SDCard Studio → About MiSTer SDCard Studio** to check your version and build. If you have several copies on your Mac, look for **v2.8.0 · Build 36**. The credits read “Developed by Ricardo Saraiva”.
 
-<img src="docs/About.png" width="420" alt="About window showing MiSTer SDCard Studio v2.8.0, build 35, and Ricardo Saraiva">
+<img src="docs/About.png" width="420" alt="About window showing MiSTer SDCard Studio v2.8.0, build 36, and Ricardo Saraiva">
 
 **Contact** · [sales@ultimatemister.com](mailto:sales@ultimatemister.com) · [WhatsApp](https://wa.me/351924314187) · [UltimateMiSTer.com](https://ultimatemister.com/)
 
@@ -251,7 +259,8 @@ The SwiftUI front end verifies the Python engine against `Seal.swift`. If you ch
 - **2.6.1 development build** encountered error `-69673` during standalone exFAT verification. A separate file-based installation passed SHA-256 verification and ejected successfully.
 - **2.7.0 (build 32)** verified exFAT, mounted the card and reselected it after one standalone Quick Format on a Mac with an integrated SD reader. A subsequent installation passed SHA-256 verification for all 27,541 files and the card was ejected. This does not rule out error `-69673` on other attempts. Backup, restore, two-reader cloning and DE10-Nano boot still need hardware validation.
 - **Builds 33 and 34** include automatic read checks. Simulated tests cover card removal, reinsertion, permission prompts deferred to preparation, incomplete reads and swaps. The complete write flow with deferred authorization still needs a hardware test.
-- **2.8.0 (build 35)** has simulated tests for changing verification during copying, stopping readback and recording unverified results. These controls have yet to be validated on a physical card.
+- **2.8.0 (build 35)** completed a physical copy of 27,541 files and ejected the card after final verification was switched off during copying. The destination data was not verified. Stopping a readback already in progress has been tested in simulation.
+- **Build 36** adds manual ejection. Simulated tests cover a busy reader, a swapped card, operating system errors and a click during discovery. Manual ejection still needs a hardware test.
 
 ### Run the tests and build locally
 
