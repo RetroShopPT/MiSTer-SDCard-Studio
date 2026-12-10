@@ -39,6 +39,11 @@ struct ModelChecks {
         model.source = URL(fileURLWithPath: "/demo/MiSTer-Production/content", isDirectory: true)
         check(model.masterName == "MiSTer-Production", "Use the parent name for content")
         check(model.mode == .single && !model.busy, "Default to a single card")
+        check(model.canScanReaders,"Find an inserted card while idle")
+        model.lanes[a.id] = Lane(card:a,batch:"stable-header",write:true,state:"working")
+        check(!model.canScanReaders,"Do not poll during a single-card transfer")
+        model.lanes.removeValue(forKey:a.id)
+        check(model.canScanReaders,"Resume discovery after a single-card transfer")
         model.updateCards([a])
         check(model.primary?.id == a.id && model.chosen == [a], "Offer the only available card")
         check(!model.canStart && model.selection == nil, "No preparation without a live engine")
@@ -83,6 +88,7 @@ struct ModelChecks {
         model.checked = [a.id]
         let review = Lane(card: a, batch: "review", write: false, state: "working")
         model.lanes[a.id] = review
+        check(model.canScanReaders,"Keep discovering other readers during a multi-card job")
         model.updateCards(all)
         check(model.checked.contains(a.id) && !model.selectable(a), "A verifying card is not an available target")
         for device in all.dropFirst() { model.toggle(device) }
@@ -128,6 +134,37 @@ struct ModelChecks {
         for (progress, step) in [(-1.0, 0), (0.01, 1), (0.11, 2), (0.49, 3), (0.51, 4), (0.79, 5), (0.98, 6)] {
             lane.fraction = progress
             check(lane.step == step && (0...99).contains(lane.pct), "Progress stage \(step)")
+        }
+        var live = Lane(card:a,batch:"write#1",write:true,state:"working")
+        live.verification = .off
+        live.fraction = 0.92
+        check(!live.canAdjustReadback && !live.readbackEnabled, "No control before the engine starts copying")
+        check(!live.applyReadback("format",enabled:true),"Reject a formatting-stage toggle")
+        check(live.applyReadback("copy",enabled:false) && live.canAdjustReadback && live.step == 4,"Enable even after starting with Off")
+        live.readbackPending = true
+        check(!live.canAdjustReadback, "Wait for acknowledgement before another command")
+        check(live.applyReadback("copy",enabled:true) && live.verification == .off && live.readbackEnabled,"Live settings leave initial approval intact")
+        var enabledLater = live
+        enabledLater.completeReadback(true)
+        check(enabledLater.verification == .data && !enabledLater.canAdjustReadback,"Opt-in verifies written data only")
+        var missingReceipt = live
+        missingReceipt.completeReadback(nil)
+        check(missingReceipt.verification == .off && !missingReceipt.readbackEnabled,"Never count an incomplete receipt")
+        check(live.applyReadback("verify",enabled:true) && live.canAdjustReadback && live.step == 5,"Allow stopping only the post-copy pass")
+        check(!live.applyReadback("copy",enabled:false),"No return to copy from verification")
+        check(live.applyReadback("closed",enabled:false) && live.readbackStopped && !live.canAdjustReadback,"Interrupted verification is terminal")
+        check(!live.applyReadback("verify",enabled:true),"Late events cannot reopen readback")
+        live.completeReadback(false)
+        check(live.verification == .off && live.step == 6,"Only cleanup remains after skip")
+        for flag in [0,1,2,3,4] {
+            var blocked = Lane(card:a,write:true,state:"working")
+            if flag == 0 { blocked.backup = true }
+            if flag == 1 { blocked.fullFormat = true }
+            if flag == 2 { blocked.write = false }
+            if flag == 3 { blocked.accessTest = true }
+            if flag == 4 { blocked.cancelling = true }
+            blocked.readbackStage = "copy"
+            check(!blocked.canAdjustReadback,"Never offer readback controls on protected phases")
         }
         var formatLane = Lane(card:a,write:true,state:"working")
         formatLane.fullFormat = true

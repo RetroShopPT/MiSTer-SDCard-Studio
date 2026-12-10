@@ -1145,9 +1145,8 @@ def install_boot(card,cid,image,session,raw=None):
         _prepare_surface(card,cid,session,{'task':'full'},image)
     if raw is not None:
         report('A gravar a imagem',.51,'A manter as partições e o arranque originais.')
-        flash_sender(peer,stream,path,length,digest)
+        verify=flash_sender(peer,stream,path,length,digest)
         checkpoint()
-        verify=_current_options()[1]!='off'
         report('A ejetar o cartão',.995,'Imagem confirmada por releitura · SHA-256 '+digest
                if verify else 'Sem verificação do destino.')
         # Ao fechar a imagem verificada, o macOS pode reconhecer e montar o volume.
@@ -1155,7 +1154,7 @@ def install_boot(card,cid,image,session,raw=None):
         same(card)
         launch(DU,'eject',disk)
         emit('done',phase='Imagem verificada e ejetada' if verify else 'Imagem gravada e cartão ejetado',
-             fraction=1,bytes=length,detail=csize(length)+' · '+
+             fraction=1,bytes=length,readback=verify,detail=csize(length)+' · '+
              ('SHA-256 '+digest if verify else 'Sem verificação do destino.')+' · Já podes retirar o cartão.')
         return None
     report('A criar partições',.49,'Formatação completa confirmada por releitura. A preparar o exFAT.'
@@ -1245,7 +1244,8 @@ def transfer(source,dest,manifest,dirs,total,verify,guard):
     start=last=time.monotonic()
     done=0
     stage='A verificar o cartão' if verify else 'A copiar a MiSTer'
-    low,scale=(.79,.185) if verify else (.51,.465 if _current_options()[1]=='off' else .27)
+    # Reserve the readback range even if the operator enables it late in the copy.
+    low,scale=(.79,.185) if verify else (.51,.27)
     checkpoint()
     origin=contextlib.nullcontext() if verify else anchor(source,lambda:None)
     with origin as src,anchor(dest,guard) as dst:
@@ -1257,6 +1257,7 @@ def transfer(source,dest,manifest,dirs,total,verify,guard):
             require(space.f_bavail*(space.f_frsize or space.f_bsize)>total,'Espaço insuficiente na nova partição.')
         for idx,sub in enumerate(dirs,1):
             checkpoint()
+            if verify and _readback_stopped(): return False
             if idx%50==1 and time.monotonic()-last>=1:
                 report('A verificar pastas' if verify else 'A criar pastas',low,number(idx)+' de '+number(len(dirs))+' pastas')
                 last=time.monotonic()
@@ -1274,11 +1275,13 @@ def transfer(source,dest,manifest,dirs,total,verify,guard):
                  detail=detail,speed=speed,eta=eta)
         for ix,(rel,sha) in enumerate(manifest.items(),1):
             checkpoint()
+            if verify and _readback_stopped(): return False
             h=hashlib.sha256()
             output=contextlib.nullcontext() if verify else _file_at(dst,rel,write=True)
             with _file_at(dst if verify else src,rel) as f,output as out:
                 for block in iter(lambda:f.read(_ms_chunk),b''):
                     checkpoint()
+                    if verify and _readback_stopped(): return False
                     if out is not None: require(out.write(block)==len(block),'Escrita incompleta — '+rel)
                     h.update(block)
                     done+=len(block)
@@ -1290,6 +1293,7 @@ def transfer(source,dest,manifest,dirs,total,verify,guard):
         require(done==total,'O tamanho total não coincide com a cópia verificada.')
         checkpoint()
         progress(len(manifest),time.monotonic())
+        return True
 
 
 def install(card,uuid,root,manifest,dirs,total):
@@ -1301,22 +1305,25 @@ def install(card,uuid,root,manifest,dirs,total):
         return path,guard
     checkpoint()
     path,guard=target()
+    _readback_begin()
     transfer(root,path,manifest,dirs,total,False,guard)
     checkpoint()
-    verify=_current_options()[1]!='off'
-    report('A sincronizar',.78 if verify else .975,'A desmontar e voltar a montar para confirmar o conteúdo.'
-           if verify else 'Sem verificação do destino.')
+    report('A sincronizar',.78,csize(total))
     launch('/bin/sync')
     guard()
     checkpoint()
+    verify=_readback_enter()
     if verify:
+        report('A sincronizar',.78,'A desmontar e voltar a montar para confirmar o conteúdo.')
         launch(DU,'unmount',disk+'s1')
         same(card)
         launch(DU,'mount',disk+'s1')
         # O macOS pode mudar o sufixo em /Volumes/MiSTer_Data após a remontagem.
         path,guard=target()
-        transfer(root,path,manifest,dirs,total,True,guard)
+        verify=transfer(root,path,manifest,dirs,total,True,guard)
         checkpoint()
+    verify=_readback_close(verify)
+    checkpoint()
     def cleanup_report(stage,fraction,detail):
         if fraction==0: report(stage,.98,detail)
     protected=set(manifest).union(dirs)
@@ -1330,7 +1337,7 @@ def install(card,uuid,root,manifest,dirs,total):
     checkpoint()
     launch(DU,'eject',disk)
     summary=' ficheiros verificados · ' if verify else ' ficheiros copiados · Sem verificação do destino. · '
-    emit('done',phase='Cartão preparado e ejetado',fraction=1,bytes=total,
+    emit('done',phase='Cartão preparado e ejetado',fraction=1,bytes=total,readback=verify,
          detail=number(len(manifest))+summary+csize(total)+' · '+number(removed)+' metadados removidos. Já podes retirar o cartão.')
 
 
@@ -1484,6 +1491,43 @@ class Origin:
                 tmp.cleanup()
                 raise
 
+# Only destination data readback is mutable. The format pass, source checks
+# and authorization still use the initial immutable options for this Unit.
+def _readback_job():
+    unit=getattr(_streaming,'job',None)
+    return unit if isinstance(unit,Unit) else None
+
+def _readback_begin():
+    unit=_readback_job()
+    if unit:
+        with unit.readback_lock:
+            require(unit.readback_stage is None,'Pedido inválido.')
+            unit.readback_event('copy',unit.options[1]!='off')
+
+def _readback_enter():
+    unit=_readback_job()
+    if not unit: return _current_options()[1]!='off'
+    with unit.readback_lock:
+        require(unit.readback_stage=='copy','Pedido inválido.')
+        unit.readback_event('verify' if unit.readback else 'closed',unit.readback)
+        return unit.readback
+
+def _readback_stopped():
+    unit=_readback_job()
+    if not unit: return False
+    with unit.readback_lock:
+        return unit.readback_stage=='closed' and not unit.readback
+
+def _readback_close(verified):
+    unit=_readback_job()
+    if not unit: return bool(verified)
+    with unit.readback_lock:
+        if unit.readback_stage!='closed':
+            require(unit.readback_stage=='verify','Pedido inválido.')
+            unit.readback_event('closed',bool(verified))
+        return unit.readback
+
+
 class Unit:
     def __init__(self, batch, payload, options=_DEFAULT_OPTIONS):
         self.options=options
@@ -1494,12 +1538,31 @@ class Unit:
         self.stop=threading.Event()
         self.finished=False
         self.touched=False
+        self.readback_lock=threading.RLock()
+        self.readback_stage=None
+        self.readback=False
+
+    def readback_event(self,stage,enabled):
+        # Hold readback_lock through publication so late commands cannot reorder events.
+        self.readback_stage=stage
+        self.readback=enabled
+        self.send('readback',phase='',readbackStage=stage,readback=enabled)
+
+    def change_readback(self,enabled):
+        with self.readback_lock:
+            if self.stop.is_set() or self.finished: return
+            if self.readback_stage=='copy':
+                self.readback_event('copy',enabled)
+            elif self.readback_stage=='verify' and not enabled:
+                self.readback_event('closed',False)
 
     def send(self,kind,**kw):
         if not self.finished:
             emit(kind,job=self.key,cid=self.cid,**kw)
 
     def fail(self,exc):
+        with self.readback_lock:
+            self.readback_stage=None
         cancelled=self.stop.is_set() or isinstance(exc,Cancelled) or 'Autorização cancelada' in str(exc)
         if cancelled:
             info='O cartão pode estar incompleto. Volta a prepará-lo antes de o usar.' if self.touched else 'O cartão ficou intacto.'
@@ -1897,6 +1960,17 @@ class Studio:
             self.finish(unit)
             _streaming.job=None
 
+    def set_readback(self,p):
+        # Never reject or finish an entire batch over a stale single-card action.
+        if (set(p)!={'op','job','cid','enabled'} or type(p['enabled']) is not bool
+                or not isinstance(p['job'],str) or not isinstance(p['cid'],str)):
+            return
+        with self.lock:
+            for unit in self.running.values():
+                if unit.key==p['job'] and unit.cid==p['cid']:
+                    unit.change_readback(p['enabled'])
+                    return
+
     def cancel(self,key,cid):
         with self.lock:
             for j in self.running.values():
@@ -2012,6 +2086,7 @@ class Studio:
 
     def handle(self,p):
         op=p.get('op')
+        if op=='setReadback': return self.set_readback(p)
         require(op in ('write','clone','fullFormat') or not _OPTION_KEYS.intersection(p),'Opções de gravação inválidas.')
         if op=='list': self.scan()
         elif op=='listBackup': self.scan(backup=True)
@@ -2271,7 +2346,9 @@ def _flash_bounds(length, digest, capacity):
 def _flash_meter(length, reading):
     start = last = time.monotonic()
     phase = 'A verificar a imagem' if reading else 'A gravar a imagem'
-    low, span = (.79, .185) if reading else (.51, .465 if _current_options()[1]=='off' else .27)
+    # Reserve room for a last-minute opt-in so progress never moves backwards.
+    reserve = isinstance(getattr(_streaming, 'job', None), Unit) or _current_options()[1] != 'off'
+    low, span = (.79, .185) if reading else (.51, .27 if reserve else .465)
 
     def update(done):
         nonlocal last
@@ -2304,6 +2381,19 @@ def _aligned_gzip(stream, compressed_size, length):
         yield bytes(pending)
 
 
+def _flash_at(packet, field, offset):
+    # JSON booleans and floats must not compare equal to integer offsets.
+    return (isinstance(packet, dict) and len(packet) == 1 and
+            type(packet.get(field)) is int and packet[field] == offset)
+
+
+def _flash_receipt(stream, expected, length, digest):
+    message = _receive(stream)
+    require(message == {'ok': expected, 'length': length, 'sha256': digest}
+            and type(message['length']) is int,
+            'A releitura da imagem não foi confirmada.' if expected == 'flash' else 'Sincronização interrompida.')
+
+
 def flash_sender(peer, stream, path, length, digest):
     """Envia apenas a imagem selecionada. Uma falha fecha este canal, nunca o lote."""
     try:
@@ -2316,10 +2406,13 @@ def flash_sender(peer, stream, path, length, digest):
             require(compressed or before[3] == length, 'O tamanho da imagem mudou.')
             chunks = _aligned_gzip(source, before[3], length) if compressed else _image_input(source, length)
             checksum = hashlib.sha256()
+            live = isinstance(getattr(_streaming, 'job', None), Unit)
+            if live:
+                _readback_begin()
             meter = _flash_meter(length, False)
             offset = 0
             while True:
-                require(_receive(stream) == {'write': offset}, 'Posição de gravação inesperada.')
+                require(_flash_at(_receive(stream), 'write', offset), 'Posição de gravação inesperada.')
                 checkpoint()
                 meter(offset)
                 if offset == length:
@@ -2336,26 +2429,38 @@ def flash_sender(peer, stream, path, length, digest):
                 peer.sendall(block)
                 offset += count
         checkpoint()
-        _send(peer, task='sync')
-        if _current_options()[1]=='off':
-            require(_receive(stream)=={'ok':'written','length':length,'sha256':digest},
-                    'Sincronização interrompida.')
+        if live:
+            # The helper has verified every transmitted byte before accepting sync.
+            # Only decide whether to read back after the flush has succeeded.
+            _send(peer, task='sync', readback='pending')
+            _flash_receipt(stream, 'synced', length, digest)
             checkpoint()
-            return
+            verify = _readback_enter()
+            _send(peer, readback=verify)
+        else:
+            _send(peer, task='sync')
+            verify = _current_options()[1] != 'off'
         offset = 0
-        while offset < length:
-            require(_receive(stream) == {'read': offset}, 'Posição de verificação inesperada.')
+        while verify and offset < length:
+            require(_flash_at(_receive(stream), 'read', offset), 'Posição de verificação inesperada.')
             checkpoint()
             if offset == 0:
                 meter = _flash_meter(length, True)
             meter(offset)
             checkpoint()
+            if live and _readback_stopped():
+                _send(peer, stopReadback=offset)
+                verify = False
+                break
             _send(peer, ack=offset)
             offset += min(MIB, length - offset)
-        require(_receive(stream) == {'ok': 'flash', 'length': length, 'sha256': digest},
-                'A releitura da imagem não foi confirmada.')
+        _flash_receipt(stream, 'flash' if verify else 'written', length, digest)
         checkpoint()
-        meter(length)
+        if live:
+            verify = _readback_close(verify)
+        if verify:
+            meter(length)
+        return verify
     except BaseException:
         with contextlib.suppress(OSError):
             peer.shutdown(socket.SHUT_RDWR)
@@ -2368,8 +2473,11 @@ def flash_receiver(sock, stream, card, length, digest, *, opened=None):
     _ensure_dismounted(card)
     erase,verification=_current_options()
     verify=verification!='off'
+    live = False
     with (contextlib.nullcontext(opened) if opened is not None else _raw_device(card,'r+b')) as device:
-        for reading in ((False, True) if verify else (False,)):
+        for reading in (False, True):
+            if reading and not verify:
+                break
             offset = 0
             checksum = hashlib.sha256()
             device.seek(0)
@@ -2379,7 +2487,11 @@ def flash_receiver(sock, stream, card, length, digest, *, opened=None):
                 count = min(MIB, length - offset)
                 if reading:
                     _send(sock, read=offset)
-                    require(_receive(stream) == {'ack': offset}, 'Verificação interrompida.')
+                    reply = _receive(stream)
+                    if live and _flash_at(reply, 'stopReadback', offset):
+                        verify = False
+                        break
+                    require(_flash_at(reply, 'ack', offset), 'Verificação interrompida.')
                 else:
                     _send(sock, write=offset)
                     block = stream.read(count)
@@ -2404,8 +2516,17 @@ def flash_receiver(sock, stream, card, length, digest, *, opened=None):
             _ensure_dismounted(card)
             if not reading:
                 _send(sock, write=length)
-                require(_receive(stream) == {'task': 'sync'}, 'Sincronização interrompida.')
+                request = _receive(stream)
+                live = request == {'task': 'sync', 'readback': 'pending'}
+                require(live or request == {'task': 'sync'}, 'Sincronização interrompida.')
                 launch('/bin/sync')
+                if live:
+                    _ensure_dismounted(card)
+                    _send(sock, ok='synced', length=length, sha256=digest)
+                    choice = _receive(stream)
+                    require(isinstance(choice, dict) and set(choice) == {'readback'}
+                            and type(choice['readback']) is bool, 'Verificação interrompida.')
+                    verify = choice['readback']
             _ensure_dismounted(card)
     receipt=dict(ok='flash' if verify else 'written', length=length, sha256=digest)
     if opened is not None: return receipt

@@ -129,6 +129,39 @@ struct StudioAbout: View {
         return "v\(release)  ·  Build \(build)"
     }
 
+    private var contacts: some View {
+        VStack(spacing:10) {
+            Link(destination:URL(string:"https://ultimatemister.com/")!) {
+                HStack(spacing:5) {
+                    Text(verbatim:StudioBrand.credit)
+                    Image(systemName:"arrow.up.right").font(.system(size:10,weight:.bold))
+                        .accessibilityHidden(true)
+                }.foregroundStyle(Color(red:0.80,green:0.84,blue:1))
+            }.help("https://ultimatemister.com/")
+            HStack(spacing:14) {
+                Link(destination:URL(string:"mailto:sales@ultimatemister.com")!) {
+                    HStack(spacing:5) {
+                        Image(systemName:"envelope.fill").accessibilityHidden(true)
+                        Text(verbatim:"sales@ultimatemister.com")
+                    }.foregroundStyle(.mint)
+                }
+                Rectangle().fill(.white.opacity(0.25)).frame(width:1,height:12)
+                    .accessibilityHidden(true)
+                Link(destination:URL(string:"https://wa.me/351924314187")!) {
+                    HStack(spacing:5) {
+                        Image(systemName:"message.fill").accessibilityHidden(true)
+                        Text(verbatim:"+351 924 314 187")
+                    }.foregroundStyle(.mint)
+                }
+                .accessibilityLabel("WhatsApp +351 924 314 187")
+                .help("WhatsApp · Ultimate MiSTer")
+            }.font(.system(size:12,weight:.medium,design:.rounded))
+        }
+        .font(.system(size:13,weight:.medium))
+        .buttonStyle(.plain)
+        .lineLimit(1)
+    }
+
     private var iconHint: String {
         switch StudioLanguage.code {
         case "pt": return secret ? "Voltar aos créditos" : "Descobrir a surpresa"
@@ -168,7 +201,7 @@ struct StudioAbout: View {
                 }
                 .frame(width: 420, height: 126).clipped()
                 if secret {
-                    demo.frame(height: 162)
+                    demo.frame(height: 142)
                 } else {
                     VStack(spacing: 7) {
                         Text("MiSTer SDCard Studio")
@@ -176,15 +209,18 @@ struct StudioAbout: View {
                         Text(verbatim:version)
                             .font(.system(size:13,weight:.medium,design:.monospaced))
                             .foregroundStyle(.mint)
-                        stripes.padding(.vertical, 9)
-                        Text("Ricardo Saraiva")
-                            .font(.system(size:18,weight:.semibold,design:.rounded))
-                    }.frame(height:162)
+                        stripes.padding(.vertical, 6)
+                        HStack(spacing:5) {
+                            Text(verbatim:"Developed by")
+                                .font(.system(size:15,weight:.medium,design:.rounded))
+                                .foregroundStyle(Color(red:0.79,green:0.83,blue:1))
+                            Text(verbatim:"Ricardo Saraiva")
+                                .font(.system(size:17,weight:.bold,design:.rounded))
+                        }
+                        .accessibilityElement(children:.combine)
+                    }.frame(height:142)
                 }
-                Text(verbatim:StudioBrand.credit)
-                    .font(.system(size:13,weight:.medium))
-                    .foregroundStyle(Color(red:0.79,green:0.83,blue:1))
-                    .padding(.bottom,20)
+                contacts.frame(height:46).padding(.bottom,16)
             }
         }
         .frame(width:420,height:330)
@@ -361,13 +397,20 @@ struct SpectrumBlocks: View {
 }
 
 struct SpectrumStages: View {
+    @ObservedObject var model: StudioModel
     let names: [String]
     let step: Int
     let lane: Lane
+    let readbackIndex: Int?
     var body: some View {
         HStack(spacing:5) {
             ForEach(names.indices,id:\.self) { index in
-                stage(index)
+                if index == readbackIndex && lane.hasReadbackControl {
+                    ReadbackButton(model:model,lane:lane) { stage(index) }
+                        .frame(maxWidth:.infinity)
+                } else {
+                    stage(index)
+                }
             }
         }
     }
@@ -375,10 +418,16 @@ struct SpectrumStages: View {
         let done = lane.good || index < step
         let current = !done && index == step
         let failed = current && (lane.state=="error" || lane.state=="cancelled")
-        let stripe = failed ? Color.red : spectrumInk[index%7]
-        let ink: Color = current ? .white : done ? .primary : .secondary
-        return HStack(spacing:5) {
-            if done {
+        let adjustable = index == readbackIndex && lane.hasReadbackControl
+        let skipped = index == readbackIndex && !lane.readbackStage.isEmpty && !lane.readbackEnabled
+        let stripe = failed ? Color.red : skipped ? .orange : spectrumInk[index%7]
+        let ink: Color = current ? .white : skipped ? .orange : adjustable ? .accentColor : done ? .primary : .secondary
+        return HStack(spacing:adjustable ? 3 : 5) {
+            if adjustable && lane.readbackPending {
+                ProgressView().controlSize(.mini)
+            } else if skipped {
+                Image(systemName:"shield.slash.fill").foregroundStyle(.orange)
+            } else if done {
                 Image(systemName:lane.unverifiedResult ? "circle.fill" : "checkmark.circle.fill")
                     .foregroundStyle(lane.unverifiedResult ? Color.orange : Color.studioMint)
             } else if failed {
@@ -387,12 +436,14 @@ struct SpectrumStages: View {
                 Text(String(format:"%02d",index+1)).font(.system(size:10,weight:.bold,design:.monospaced))
                     .foregroundStyle(current ? stripe : Color.secondary)
             }
-            Text(names[index]).lineLimit(1).minimumScaleFactor(0.76)
+            Text(skipped ? L(adjustable ? "Desligada" : "Omitida") : names[index])
+                .lineLimit(1).minimumScaleFactor(0.76)
+            if adjustable { Image(systemName:"chevron.down").font(.system(size:9,weight:.bold)) }
         }
-        .font(.system(size:12,weight:current ? .bold : .medium))
+        .font(.system(size:12,weight:current || adjustable ? .bold : .medium))
         .foregroundStyle(ink)
         .frame(maxWidth:.infinity,minHeight:30)
-        .background(current ? Color.studioInk : .secondary.opacity(0.085))
+        .background(current ? Color.studioInk : adjustable ? ink.opacity(0.12) : .secondary.opacity(0.085))
         .overlay(alignment:.bottom) {
             if current {
                 HStack(spacing:0) {
@@ -402,6 +453,6 @@ struct SpectrumStages: View {
                 Rectangle().fill(stripe.opacity(done ? 0.88 : 0.30)).frame(height:2)
             }
         }.clipShape(RoundedRectangle(cornerRadius:5))
-        .help(names[index])
+        .help(skipped ? L("Sem verificação dos dados") : names[index])
     }
 }

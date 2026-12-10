@@ -20,6 +20,8 @@ struct StudioEvent: Decodable {
     var bytes: Int64?
     var cards: [SDCard]?
     var sources: [SDCard]?
+    var readbackStage: String?
+    var readback: Bool?
 }
 
 enum EngineError: LocalizedError {
@@ -106,6 +108,43 @@ struct Lane: Identifiable {
     var mountedID: String?
     var eraseMode: EraseMode = .quick
     var verification: VerifyMode = .full
+    // The erase policy and the initial approval stay frozen. Only the engine
+    // can open or close this card's post-copy data verification window.
+    var readbackStage = ""
+    var readbackPending = false
+    var readbackStopped = false
+    private(set) var readbackChoice: Bool?
+    var readbackEnabled: Bool {
+        get { readbackChoice ?? (verification != .off) }
+        set { readbackChoice = newValue }
+    }
+    var supportsReadback: Bool { write && !backup && !fullFormat && !accessTest }
+    var canAdjustReadback: Bool {
+        active && supportsReadback && !cancelling && !readbackPending &&
+            (readbackStage == "copy" || (readbackStage == "verify" && readbackEnabled))
+    }
+    mutating func applyReadback(_ stage: String, enabled: Bool) -> Bool {
+        guard active, supportsReadback, readbackStage != "closed",
+              ["copy","verify","closed"].contains(stage),
+              !(readbackStage == "verify" && stage == "copy"),
+              !(stage == "verify" && !enabled) else { return false }
+        if readbackStage == "verify" && stage == "closed" && !enabled { readbackStopped = true }
+        readbackStage = stage
+        readbackEnabled = enabled
+        readbackPending = false
+        return true
+    }
+    mutating func completeReadback(_ verified: Bool?) {
+        guard supportsReadback, verified != nil || !readbackStage.isEmpty else { return }
+        // Only an explicit completion receipt can count live verification bytes.
+        let passed = verified == true
+        if readbackStage == "verify" && !passed { readbackStopped = true }
+        readbackStage = "closed"
+        readbackEnabled = passed
+        readbackPending = false
+        if !passed { verification = .off }
+        else if verification == .off { verification = .data }
+    }
     var optionSummary: String {
         eraseMode.name+" · "+L("Verificação")+" · "+verification.name
     }
@@ -121,6 +160,11 @@ struct Lane: Identifiable {
             if phaseKey == "A conferir a formatação" { return 2 }
             if phaseKey == "A formatar o cartão completo" { return 1 }
             return fraction >= 0.63 ? 2 : fraction >= 0.12 ? 1 : 0
+        }
+        if active && supportsReadback {
+            if readbackStage == "copy" { return raw ? 3 : 4 }
+            if readbackStage == "verify" { return 5 }
+            if readbackStage == "closed" { return 6 }
         }
         if phaseKey == "Autorização confirmada" { return 0 }
         if phaseKey == "Arranque verificado" { return 3 }

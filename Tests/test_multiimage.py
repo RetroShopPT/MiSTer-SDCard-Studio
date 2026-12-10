@@ -85,7 +85,14 @@ class MultiImage(TestCase):
             self.assertEqual(calls,[])
             for r in rows:
                 r['receipt']=next(m['receipt'] for m in checks if m['cid']==r['cid'])
-            outcomes=submit('write')
+            events=submit('write')
+            outcomes=[m for m in events if m['kind']!='readback']
+            for index,row in enumerate(rows):
+                updates=[m for m in events if m['kind']=='readback' and m['cid']==row['cid']]
+                expected=['copy','verify'] if index==1 else ['copy','verify','closed']
+                self.assertEqual([m['readbackStage'] for m in updates],expected)
+                self.assertTrue(all(m['readback'] is True for m in updates))
+            self.assertTrue(all(m['readback'] is True for m in outcomes if m['kind']=='done'))
             self.assertEqual(extract.call_count,1)
             self.assertEqual(calls,['image'])
             self.assertEqual(sorted(m['kind'] for m in outcomes),['done']*3+['error'],outcomes)

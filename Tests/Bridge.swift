@@ -295,6 +295,42 @@ final class UserDefaults {
         try await wait { !model.busy }
         precondition(model.readAccess == .confirmed && model.primary?.receipt == "")
         precondition(model.history.todayDone == 5 && model.history.todayErrors == 1)
+        model.switchMode(.multi)
+        model.format = .mister
+        model.source = URL(fileURLWithPath:"/live-test",isDirectory:true)
+        model.eraseMode = .quick
+        model.verification = .full
+        model.updateCards([autoCard,needsRights])
+        model.toggle(autoCard)
+        model.toggle(needsRights)
+        let oldBytes = model.history.todayBytes
+        model.approve(model.selection!)
+        try await wait { model.running.count == 2 && model.running.allSatisfy { $0.canAdjustReadback } }
+        let selected = model.lanes[autoCard.id]!
+        var priorAction = selected
+        priorAction.batch = "priorAction"
+        model.setReadback(priorAction,enabled:false)
+        precondition(!model.lanes[autoCard.id]!.readbackPending)
+        model.setReadback(selected,enabled:false)
+        model.setReadback(selected,enabled:false)
+        precondition(model.lanes[autoCard.id]!.readbackPending)
+        try await wait { model.lanes[autoCard.id]?.readbackEnabled == false }
+        precondition(model.lanes[needsRights.id]!.readbackEnabled && model.lanes[needsRights.id]!.canAdjustReadback)
+        precondition(model.verification == .full && model.lanes[autoCard.id]!.verification == .full)
+        model.setReadback(model.lanes[autoCard.id]!,enabled:true)
+        try await wait { model.running.count == 2 && model.running.allSatisfy { $0.readbackStage == "verify" } }
+        model.setReadback(selected,enabled:false)
+        precondition(!model.lanes[autoCard.id]!.readbackPending)
+        model.setReadback(model.lanes[autoCard.id]!,enabled:false)
+        try await wait { !model.busy }
+        precondition(model.lanes[autoCard.id]?.verification == .off && model.lanes[autoCard.id]?.readbackStopped == true)
+        precondition(model.lanes[needsRights.id]?.verification == .full && model.lanes[needsRights.id]?.readbackStopped == false)
+        precondition(model.history.todayBytes == oldBytes+12345 && model.history.todayErrors == 1)
+        let reloaded = HistoryStore(file:file)
+        let export = String(decoding:reloaded.exportData(),as:UTF8.self)
+        precondition(export.contains("Data not verified") && export.contains("Readback stopped.") && export.contains("12345"))
+        precondition(reloaded.todayBytes == oldBytes+12345)
+        print("Live readback OK · two concurrent cards · skip, re-enable and stop · stale action rejected · CSV and verified bytes checked")
         print("Auto access OK · read-only · one check per insertion · deferred permission · no automatic writes")
     }
 }

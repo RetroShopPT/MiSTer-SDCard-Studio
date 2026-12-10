@@ -190,6 +190,37 @@ import SwiftUI
             12:11:00   [disk8]  A conferir a formatação · Leitura integral dos setores
             """
         }
+        // Synthetic states only. The preview has no command channel or device.
+        if options.contains("readback") || options.contains("copy") {
+            if let id=model.lanes.keys.first, var sample=model.lanes[id] {
+                let reading=options.contains("readback")
+                sample.readbackStage = reading ? "verify" : "copy"
+                sample.readbackEnabled = !options.contains("skip")
+                sample.start=Date().addingTimeInterval(reading ? -755 : -492)
+                sample.phase = reading ? "A verificar o cartão" : "A copiar a MiSTer"
+                sample.speed = reading ? 42.8e6 : 13.7e6
+                sample.fraction = reading ? 0.89 : 0.70
+                sample.eta = reading ? 82 : 191
+                sample.detail = reading ? "18 262 de 27 541 ficheiros · 5,3 GB de 8,8 GB · 42,8 MB/s · faltam cerca de 1 min 22 s" : "26 935 de 27 541 ficheiros · 6,2 GB de 8,8 GB · 13,7 MB/s · faltam cerca de 3 min 11 s"
+                model.lanes[id] = sample
+                model.log = """
+                10:10:03   [disk8]  Autorização confirmada · Acesso limitado aos destinos confirmados nesta operação.
+                10:10:11   [disk8]  Origem verificada · 27 541 ficheiros
+                10:10:14   [disk8]  Formatação rápida · O espaço não utilizado pode conservar dados antigos.
+                10:10:15   [disk8]  A criar partições · A preparar o exFAT.
+                10:10:20   [disk8]  A instalar o U-Boot · A confirmar as posições físicas e a tabela MBR.
+                10:10:24   [disk8]  Arranque verificado · MBR 0xA2 e U-Boot confirmados por releitura.
+                10:10:28   [disk8]  A copiar a MiSTer · 27 541 ficheiros
+                """
+                if reading { model.log += "\n10:19:36   [disk8]  A sincronizar · 8,8 GB\n10:19:49   [disk8]  A verificar o cartão · 27 541 ficheiros" }
+            }
+        }
+        for id in Array(model.lanes.keys) {
+            guard var item=model.lanes[id], item.supportsReadback, item.active, item.readbackStage.isEmpty else { continue }
+            if item.phaseKey == "A verificar o cartão" { item.readbackStage = "verify" }
+            if item.phaseKey == "A copiar a MiSTer" || item.phaseKey == "A gravar a imagem" { item.readbackStage = "copy" }
+            model.lanes[id] = item
+        }
         if StudioLanguage.code != "pt" {
             model.log = model.log.split(separator:"\n").map { item in
                 if let index = item.firstIndex(of:"]") {

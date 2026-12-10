@@ -7,11 +7,14 @@ private struct ProductionEntry: Identifiable, Codable {
     let start, end: Date
     let disk, label, reader, capacity, source, result, message: String
     let bytes: Int64
+    // Missing on older production logs. Never infer an interrupted check from a byte count.
+    var readback: Bool?
+    var unverified: Bool { result == "done" && readback == false }
 
     var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
     @MainActor var status: String {
         switch result {
-        case "done": return L("Preparado")
+        case "done": return L(unverified ? "Dados não verificados" : "Preparado")
         case "cancelled": return L("Cancelado")
         default: return L("Erro")
         }
@@ -119,11 +122,11 @@ final class HistoryStore: NSObject, ObservableObject {
         todayAverage = successes.isEmpty ? nil : successes.reduce(0.0) { $0 + $1.duration } / Double(successes.count)
     }
 
-    func record(card: SDCard, source: String, result: String, bytes: Int64, started: Date, message: String) {
+    func record(card: SDCard, source: String, result: String, bytes: Int64, started: Date, message: String, readback: Bool? = nil) {
         let entry = ProductionEntry(id: UUID(), start: started, end: now(), disk: card.disk,
                                     label: card.label, reader: card.reader, capacity: card.capacity,
                                     source: source, result: result, message: message,
-                                    bytes: result == "done" ? max(0, bytes) : 0)
+                                    bytes: result == "done" && readback != false ? max(0, bytes) : 0, readback:readback)
         entries.insert(entry, at: 0)
         refreshTotals()
         do {
@@ -204,8 +207,8 @@ struct HistoryView: View {
     }
 
     private func row(_ item: ProductionEntry) -> some View {
-        let icon = item.result == "done" ? "checkmark.circle.fill" : item.result == "cancelled" ? "minus.circle.fill" : "exclamationmark.triangle.fill"
-        let color: Color = item.result == "done" ? teal : item.result == "cancelled" ? .secondary : pink
+        let icon = item.unverified ? "exclamationmark.circle.fill" : item.result == "done" ? "checkmark.circle.fill" : item.result == "cancelled" ? "minus.circle.fill" : "exclamationmark.triangle.fill"
+        let color: Color = item.unverified ? .orange : item.result == "done" ? teal : item.result == "cancelled" ? .secondary : pink
         return VStack(alignment: .leading, spacing: 8) {
             Button {
                 expanded = expanded == item.id ? nil : item.id
@@ -220,7 +223,7 @@ struct HistoryView: View {
                         Text(item.source).truncationMode(.middle)
                         Text(L(item.reader)).font(.callout).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Text(item.status).fontWeight(.medium).foregroundStyle(color).frame(width: 90, alignment: .leading)
+                    Text(item.status).fontWeight(.medium).foregroundStyle(color).lineLimit(2).minimumScaleFactor(0.86).frame(width: 114, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 3) {
                         Text(item.end.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(historyLocale)))
                         Text(duration(item.duration)).font(.callout).foregroundStyle(.secondary)

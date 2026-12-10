@@ -64,6 +64,12 @@ final class StudioModel: NSObject, ObservableObject {
     @Published var error = ""
     @Published var cached = false
     @Published var scanning = false
+    @Published private(set) var manualScan = false
+    // Single-target jobs own the reader until finish() schedules a fresh scan.
+    // Multi Card must keep discovering other readers while its lanes run.
+    var canScanReaders: Bool {
+        !stopping && (mode == .multi || !busy) && !running.contains(where: { $0.accessTest })
+    }
     @Published var refreshing = false
     let history: HistoryStore
     override convenience init() { self.init(history:HistoryStore()) }
@@ -332,12 +338,13 @@ final class StudioModel: NSObject, ObservableObject {
     func showLog() {
         if let url = logURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
-    func refresh() {
-        guard !stopping, !((mode == .backup || mode == .clone) && busy) else { return }
-        if running.contains(where:{ $0.accessTest }) { return } // finish() schedules a fresh scan.
+    func refresh(manual: Bool = false) {
+        guard canScanReaders else { return }
+        if manual { manualScan = true }
         if scanning { scanAgain = true; return }
         if child == nil { launch() }
         scanning = send(["op":mode == .clone ? "listClone" : mode == .backup ? "listBackup" : "list"])
+        if !scanning && manualScan { manualScan = false }
     }
     func selectable(_ c: SDCard) -> Bool {
         cards.contains(where: { $0.id == c.id }) && lanes[c.id]?.active != true
@@ -519,6 +526,19 @@ final class StudioModel: NSObject, ObservableObject {
         lastImage = url
         append(L("Imagem selecionada. Escolhe e confirma um destino para restaurar."))
     }
+    func setReadback(_ lane: Lane, enabled: Bool) {
+        // Ignore a stale menu, another batch on the same disk, or a request
+        // that would restart a readback after the copy has finished.
+        guard let current = lanes[lane.id], current.batch == lane.batch,
+              current.card == lane.card, current.canAdjustReadback, lane.canAdjustReadback,
+              current.readbackEnabled == lane.readbackEnabled,
+              current.readbackEnabled != enabled,
+              current.readbackStage == lane.readbackStage,
+              !enabled || current.readbackStage == "copy" else { return }
+        if send(["op":"setReadback","job":current.batch,"cid":current.id,"enabled":enabled]) {
+            lanes[lane.id]?.readbackPending = true
+        }
+    }
     func cancel(_ lane: Lane) {
         guard let current = lanes[lane.id],current.batch==lane.batch,current.active,!current.cancelling else { return }
         if send(["op":"cancel","job":current.batch,"cid":current.id]) {
@@ -589,6 +609,7 @@ final class StudioModel: NSObject, ObservableObject {
         pipe = nil
         if stopping { return }
         scanning = false
+        manualScan = false
         refreshing = false
         cached = false
         error = L("O motor parou. Confirma os cartões antes de atualizar a lista.")
@@ -663,6 +684,7 @@ final class StudioModel: NSObject, ObservableObject {
         switch message.kind {
         case "cards", "scanError", "backupCards", "backupScanError", "cloneCards", "cloneScanError":
             scanning = false
+            defer { if !scanning && manualScan { manualScan = false } }
             // Uma pesquisa anterior à mudança de modo nunca fornece cartões à outra função.
             if message.kind.hasPrefix("backup") != (mode == .backup) || message.kind.hasPrefix("clone") != (mode == .clone) {
                 scanAgain = false
@@ -691,6 +713,19 @@ final class StudioModel: NSObject, ObservableObject {
         default: break
         }
         guard let cid = message.cid, var l = lanes[cid], l.active, l.batch == message.job else { return }
+        if message.kind == "readback" {
+            let previous = l.readbackEnabled
+            guard let stage = message.readbackStage, let enabled = message.readback,
+                  l.applyReadback(stage,enabled:enabled) else { return }
+            lanes[cid] = l
+            if previous != enabled {
+                let note = l.readbackStopped ? "A releitura foi interrompida. Os dados não foram verificados." :
+                    enabled ? "Verificação após a cópia ativada." : "Verificação após a cópia desativada."
+                append(L(note),for:l.card)
+            }
+            return
+        }
+        if message.kind == "done" { l.completeReadback(message.readback) }
         if message.kind == "accessPending", l.accessTest, automaticJob == l.batch {
             finish(l,result:"pending",detail:"",bytes:0)
             return
@@ -722,6 +757,7 @@ final class StudioModel: NSObject, ObservableObject {
         l.speed = 0
         l.eta = nil
         l.cancelling = false
+        l.readbackPending = false
         if l.accessTest {
             let auto = automaticJob == l.batch
             automaticJob = nil
@@ -764,7 +800,11 @@ final class StudioModel: NSObject, ObservableObject {
             let origin: String
             if let reader = l.cloneSource { origin = L("Clonar")+" · "+reader.label+" · "+reader.disk }
             else { origin = format == .fusion ? masterName : (l.raw ? L("Imagem")+" · " : "MiSTer · ")+masterName }
-            history.record(card:l.card,source:origin,result:result,bytes:l.verification == .off ? 0 : bytes,started:l.start ?? Date(),message:l.detail+" · "+l.optionSummary)
+            let stopped = result == "done" && l.readbackStopped
+            let note = stopped ? L("A releitura foi interrompida. Os dados não foram verificados.")+" · " : ""
+            history.record(card:l.card,source:origin,result:result,bytes:l.verification == .off ? 0 : bytes,
+                           started:l.start ?? Date(),message:note+l.detail+" · "+l.optionSummary,
+                           readback:result == "done" ? l.verification != .off : nil)
         } else if !l.write && l.cloneSource == nil && !cards.contains(where:{$0.disk==l.card.disk}) && result == "verified" {
             cards.append(l.card)
             if mode == .multi { checked.insert(l.id) }

@@ -1,5 +1,9 @@
 // Portuguese keys and translations in the order English, Spanish, French.
 let historyText: [String: [String]] = [
+    "Dados não verificados": ["Data not verified", "Datos no verificados", "Données non vérifiées"],
+    "Verificação após a cópia ativada.": ["Verification after copying enabled.", "Verificación tras la copia activada.", "Vérification après la copie activée."],
+    "Verificação após a cópia desativada.": ["Verification after copying disabled.", "Verificación tras la copia desactivada.", "Vérification après la copie désactivée."],
+    "A releitura foi interrompida. Os dados não foram verificados.": ["Readback stopped. Data was not verified.", "Relectura interrumpida. No se verificaron los datos.", "Relecture interrompue. Les données n’ont pas été vérifiées."],
     "Preparado": ["Ready", "Preparada", "Prête"],
     "Cancelado": ["Cancelled", "Cancelada", "Annulée"],
     "Erro": ["Error", "Error", "Erreur"],

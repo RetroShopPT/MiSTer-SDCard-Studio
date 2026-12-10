@@ -99,7 +99,7 @@ struct StudioView: View {
         .fixedSize(horizontal:false,vertical:true).layoutPriority(1).zIndex(1)
     }
     @ViewBuilder private var sourceControls: some View {
-        SourcePanel(model:model)
+        SourcePanel(model:model).equatable()
         if model.primary?.fullFormat != true && model.format == .fusion {
             HStack(spacing:12) {
                 Label(L("A DE10-Nano expande o cartão e instala a MiSTer no primeiro arranque."),systemImage:"cpu")
@@ -196,9 +196,7 @@ struct StudioView: View {
                 Button { accessHelp=true } label: { Image(systemName:"lock.shield") }
                     .accessibilityLabel(L("Permissões…")).help(L("Permissões…"))
             }
-            if model.scanning { ProgressView().controlSize(.small) }
-            Button { model.refresh() } label:{ Label(L("Atualizar"),systemImage:"arrow.clockwise") }
-                .disabled(model.scanning || (backup && model.busy)).keyboardShortcut("r",modifiers:.command)
+            RefreshReaders(model:model)
         }.frame(height:24)
     }
     private func logHeight(_ height: CGFloat) -> CGFloat {
@@ -240,6 +238,12 @@ struct StudioView: View {
         model.busy || model.scanning || model.refreshing || model.downloading
     }
 
+    private var liveReadback: Lane? {
+        guard !multi && !backup, let item = clone ? model.cloneLane : model.primary,
+              item.hasReadbackControl else { return nil }
+        return item
+    }
+
     private func journalTools(compact: Bool, icons: Bool) -> some View {
         HStack(spacing:compact ? 6 : 10) {
             if backup {
@@ -255,19 +259,35 @@ struct StudioView: View {
                         }
                     }.labelsHidden().pickerStyle(.menu).disabled(settingsLocked)
                 }.help(model.eraseMode.note(verification:model.verification))
-                HStack(spacing:5) {
-                    if model.verification == .off {
-                        Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    } else if compact {
-                        Image(systemName:"checkmark.shield").foregroundStyle(.secondary)
-                    }
-                    if !compact { Text(L("Verificação")).font(.callout) }
-                    Picker(L("Verificação do destino"),selection:$model.verification) {
-                        ForEach(VerifyMode.allCases,id:\.self) { option in
-                            Text(option.name).tag(option)
+                if let item = liveReadback {
+                    ReadbackButton(model:model,lane:item) {
+                        HStack(spacing:5) {
+                            if item.readbackPending { ProgressView().controlSize(.mini) }
+                            else { Image(systemName:item.readbackEnabled ? "shield.fill" : "shield.slash.fill") }
+                            if !compact {
+                                Text(L(item.readbackEnabled ? "Verificação ativa" : "Sem verificação dos dados"))
+                            }
+                            Image(systemName:"chevron.down").font(.system(size:9,weight:.bold))
                         }
-                    }.labelsHidden().pickerStyle(.menu).disabled(settingsLocked)
-                }.help(model.verification.note(volumeOnly:false))
+                        .foregroundStyle(item.readbackEnabled ? Color.accentColor : Color.orange)
+                        .font(.callout.weight(.medium)).padding(.horizontal,8).padding(.vertical,3)
+                        .background(.secondary.opacity(0.11),in:RoundedRectangle(cornerRadius:5))
+                    }
+                } else {
+                    HStack(spacing:5) {
+                        if model.verification == .off {
+                            Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        } else if compact {
+                            Image(systemName:"shield").foregroundStyle(.secondary)
+                        }
+                        if !compact { Text(L("Verificação")).font(.callout) }
+                        Picker(L("Verificação do destino"),selection:$model.verification) {
+                            ForEach(VerifyMode.allCases,id:\.self) { option in
+                                Text(option.name).tag(option)
+                            }
+                        }.labelsHidden().pickerStyle(.menu).disabled(settingsLocked)
+                    }.help(multi && model.busy ? L("Ajusta a verificação no escudo de cada cartão.") : model.verification.note(volumeOnly:false))
+                }
             }
             Button {
                 let pb=NSPasteboard.general

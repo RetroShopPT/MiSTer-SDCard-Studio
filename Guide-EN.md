@@ -1,8 +1,8 @@
-# MiSTer SDCard Studio v2.7.0 · Build 34 · User manual
+# MiSTer SDCard Studio v2.8.0 · Build 35 · User manual
 
 **Production Studio by UltimateMiSTer.com**
 
-[Overview](README.md) · [Download build 34 source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.7.0-build.34.zip) · [Manual em português](README.pt-PT.md) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/)
+[Overview](README.md) · [Download build 35 source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0.zip) · [Manual em português](README.pt-PT.md) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28035)
 
 **Apple Silicon · macOS 14 or later · Xcode · English / Português / Español / Français**
 
@@ -10,7 +10,7 @@ For a fresh install, start with **Mr. Fusion**. To keep your setup and use the s
 
 > **Source preview for testing.** Formatting, installing, restoring and cloning replace the target’s existing partitions and files. Keep the original and a separate backup. Test on a spare card first. The screenshots and automated tests use simulated cards. See the [exFAT verification warning](#exfat-verification-error-69673) before formatting a card.
 
-Studio v2.7 starts each session with **Quick Format** and **Verification → Full**. It skips the zero pass across the entire card and reads back the data it installs. **Old data may remain recoverable in unused sectors.**
+Studio v2.8 starts each session with **Quick Format** and **Verification → Full**. It skips the zero pass across the entire card and reads back the data it installs. **Old data may remain recoverable in unused sectors.**
 
 ![Single Card ready to write Mr. Fusion with Quick Format and Full verification selected in the Log header](docs/Fusion-Quick-EN.png)
 
@@ -21,6 +21,7 @@ Studio v2.7 starts each session with **Quick Format** and **Verification → Ful
 | Goal | Where to start |
 | --- | --- |
 | [Choose a format and verification level](#choose-a-format-and-verification-level) | Log → Formatting and Verification |
+| [Change verification while copying](#change-verification-while-copying) | Verification stage or the target card’s shield |
 | [Leave a card empty](#leave-a-card-empty) | Single Card → Quick Format… or Full Format… |
 | [Boot a fresh DE10-Nano](#boot-a-fresh-de10-nano) | Single Card → Mr. Fusion |
 | [Save the original before you experiment](#save-the-original-before-you-experiment) | Backup → Create backup… |
@@ -53,7 +54,7 @@ This release includes the Xcode project and tests. Build it locally. There is no
 
 ## Choose a format and verification level
 
-Use the **Formatting** and **Verification** menus beside **Log**. In a narrow window, look for the eraser and shield icons. The settings apply to every selected target. Studio locks them during a job. If you change either option before starting, review the new settings before confirming.
+Use the **Formatting** and **Verification** menus beside **Log**. In a narrow window, look for the eraser and shield icons. These initial settings apply to all selected targets. Review them before confirming. Once the job starts, formatting stays locked. You can still [change the final readback for each card](#change-verification-while-copying).
 
 **Formatting** controls what happens before Studio writes your data.
 
@@ -71,6 +72,30 @@ With **Quick Format**, the first two verification levels perform the same checks
 **Off** can leave write errors undetected. Studio still checks the source and card identity. It validates the partition layout it creates and always reads back the MBR and U-Boot for a file-based MiSTer installation or clone. A generic disk image supplies its own layout and boot data.
 
 **Backup** always verifies the saved image with SHA-256. **Verify without writing** and **Analyze without writing** check the source and target before a write. Neither tests the card’s ability to retain new data.
+
+## Change verification while copying
+
+To finish a copy without waiting for a second pass, open **06 Verification** while **05 Copy** is active. Check the target name, capacity and disk number in the popover before confirming. The choice affects only that card and that operation.
+
+- **Single Card** or **Clone** · Use the verification stage or the shield beside **Log**. The toolbar shows **Verification on** or **Data verification off**. In a narrow window, look for the shield and arrow.
+- **Multi Card** · Click the shield on the individual card’s panel. The other cards keep their settings.
+- **Disk Image** or **Mr. Fusion** · Use the verification stage or the shield while the image is being written. The step number can differ from a file copy.
+
+![Controls for destination verification during a simulated copy](docs/Live-EN.png)
+
+| When | Action | What happens |
+| --- | --- | --- |
+| Copying with verification on | **Skip verification** | Studio finishes writing and skips the destination readback. |
+| Copying with verification off | **Verify after copying** | Studio will read the written files or image back and compare SHA-256 checksums. You can still change your mind while copying. |
+| Reading the destination back | **Stop verification** | Studio ends the readback. You cannot resume it in this job. |
+
+![Destination readback in progress on a simulated card](docs/Verify-EN.png)
+
+**Wait for ejection.** Studio still runs the usual cleanup for a file copy or clone and ejects the destination. An image keeps its original contents and layout. The separate stop button cancels the entire operation on that card and can leave an incomplete copy.
+
+If you skip or stop readback, **History** and the exported CSV show **Data not verified** and **0 verified bytes**, even if Studio had already checked part of the card. Keep the original until you have checked the result.
+
+These controls change only the final data readback. The source, card identity and required boot checks still run. The original format and zero-pass settings stay fixed. **Backup** always verifies its saved image, and the standalone exFAT formatter uses the settings confirmed before it starts.
 
 ## Leave a card empty
 
@@ -133,7 +158,7 @@ Use this for an exact copy of the partition layout. For a larger data partition,
 
 1. Click **Use as source** after a backup or select **Disk Image** and choose a trusted whole-disk image. Keep the original SD card aside.
 2. Insert a spare target with at least as many sectors as the original. Even two cards labelled 128 GB can differ in size. Run **Verify without writing**.
-3. Review the target under **Prepare card…**, then choose **Erase and install**. Studio writes the image. With **Full** or **Written data only**, it reads the image area back for a SHA-256 comparison. Wait for ejection.
+3. Review the target under **Prepare card…**, then choose **Erase and install**. Studio writes the image. If verification remains enabled, Studio reads the image area back for a SHA-256 comparison. Wait for ejection.
 
 ![The Disk Image source in Single Card as a MiSTer backup is written to the destination](docs/Restore-EN.png)
 
@@ -162,12 +187,12 @@ Test one card on the board before repeating a setup across a batch. Label identi
 
 1. Select **Multi Card** and the verified source. Connect the readers one at a time and select each intended destination.
 2. Check the format and verification settings for the batch. Run **Verify without writing**. Click **Prepare** with the selected card count, then choose **Erase and install** only when every target on the list belongs to the batch.
-3. Follow each card separately. Remove a card only when its own panel confirms ejection. A replacement requires its own confirmation and authorization.
-4. Filter the log by disk if a card fails. Open **History** to see the format and verification level for each job or export a CSV. A completed write with verification **Off** adds zero bytes to **Verified data**.
+3. Follow each card separately. Use its shield to change the final readback. Remove a card only when its own panel confirms ejection. A replacement requires its own confirmation and authorization.
+4. Filter the log by disk if a card fails. Open **History** to see the format and verification level for each job or export a CSV. A completed write with skipped or interrupted readback adds zero bytes to **Verified data**.
 
 ![Multi Card tracking four individual SD cards through formatting, copying, verification and ejection](docs/Multi-EN.png)
 
-*Four cards, four different stages. Only the green panel marked as ejected is ready to remove.*
+*Four cards, four different stages. Wait for the ejection message on each panel before removing that card.*
 
 A hub shares bandwidth across readers. Stopping a card after writing begins can leave it incomplete. Leave all other readers connected until their own operations finish.
 
@@ -193,7 +218,11 @@ The grid takes its cue from X-Copy on the Amiga. Each of the 100 blocks represen
 
 ### Why does a finished job say “Ejected · data not verified”?
 
-The job ran with **Verification → Off**. Studio ejected the target without reading back the files or image. For a standalone format with verification off, Studio skips the file system check and leaves the volume mounted. Eject it in Finder before disconnecting. Keep your original until you have checked the result. For future jobs, select **Full** or **Written data only** before confirming.
+The final readback was switched off, skipped or interrupted. Ejection alone does not confirm that the files or image passed SHA-256 verification. For a standalone format with verification off, Studio skips the file system check and leaves the volume mounted. Eject it in Finder before disconnecting. Keep your original until you have checked the result. For future jobs, select **Full** or **Written data only** before confirming.
+
+### Why is the verification selector locked?
+
+The selector sets the default before you confirm. During copying or readback, use the [verification stage or shield](#change-verification-while-copying) for the current target. You cannot restart a stopped readback or change it during cleanup or ejection. Backup verification is mandatory.
 
 ### What if a checksum fails?
 
@@ -201,11 +230,11 @@ Keep the original. Verify the source, use a different reader or spare card and r
 
 ## About MiSTer SDCard Studio
 
-Open **MiSTer SDCard Studio → About MiSTer SDCard Studio** to check your version and build. If you have several copies on your Mac, look for **v2.7.0 · Build 34**. The window credits Ricardo Saraiva and UltimateMiSTer.com.
+Open **MiSTer SDCard Studio → About MiSTer SDCard Studio** to check your version and build. If you have several copies on your Mac, look for **v2.8.0 · Build 35**. The credits read “Developed by Ricardo Saraiva”.
 
-<img src="docs/About.png" width="420" alt="About window showing MiSTer SDCard Studio v2.7.0, build 34, and Ricardo Saraiva">
+<img src="docs/About.png" width="420" alt="About window showing MiSTer SDCard Studio v2.8.0, build 35, and Ricardo Saraiva">
 
-*One small hint for retro fans. Try clicking the SD card icon.*
+**Contact** · [sales@ultimatemister.com](mailto:sales@ultimatemister.com) · [WhatsApp](https://wa.me/351924314187) · [UltimateMiSTer.com](https://ultimatemister.com/)
 
 ## Supported sources and development
 
@@ -214,7 +243,7 @@ Open **MiSTer SDCard Studio → About MiSTer SDCard Studio** to check your versi
 - **Disk Image** supports whole-disk IMG, RAW and ISO files, including GZ, XZ and single-image ZIP. Image compatibility with the DE10-Nano depends on the image contents.
 - **Quick Format** and **Full Format** are built into Studio. Standalone formatting creates an empty exFAT volume and has no dependency on the SD Association’s formatter.
 
-The SwiftUI front end verifies the Python engine against `Seal.swift`. If you change `tools.py`, review your changes, test them and update that constant with the output of `shasum -a 256 tools.py` before building. The automated tests use simulated devices and temporary files. They cover the Quick Format and Full verification defaults, changes to pending confirmations, and locking the selected settings during writing.
+The SwiftUI front end verifies the Python engine against `Seal.swift`. If you change `tools.py`, review your changes, test them and update that constant with the output of `shasum -a 256 tools.py` before building. The automated tests use simulated devices and temporary files. They cover the Quick Format and Full verification defaults, changes to pending confirmations, and keeping the format fixed while changing the final readback for one target.
 
 **Hardware testing**
 
@@ -222,6 +251,7 @@ The SwiftUI front end verifies the Python engine against `Seal.swift`. If you ch
 - **2.6.1 development build** encountered error `-69673` during standalone exFAT verification. A separate file-based installation passed SHA-256 verification and ejected successfully.
 - **2.7.0 (build 32)** verified exFAT, mounted the card and reselected it after one standalone Quick Format on a Mac with an integrated SD reader. A subsequent installation passed SHA-256 verification for all 27,541 files and the card was ejected. This does not rule out error `-69673` on other attempts. Backup, restore, two-reader cloning and DE10-Nano boot still need hardware validation.
 - **Builds 33 and 34** include automatic read checks. Simulated tests cover card removal, reinsertion, permission prompts deferred to preparation, incomplete reads and swaps. The complete write flow with deferred authorization still needs a hardware test.
+- **2.8.0 (build 35)** has simulated tests for changing verification during copying, stopping readback and recording unverified results. These controls have yet to be validated on a physical card.
 
 ### Run the tests and build locally
 

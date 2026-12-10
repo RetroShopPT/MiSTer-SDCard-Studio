@@ -1,8 +1,8 @@
-# MiSTer SDCard Studio v2.7.0 · Build 34 · Manual
+# MiSTer SDCard Studio v2.8.0 · Build 35 · Manual
 
 **Production Studio by UltimateMiSTer.com**
 
-[Resumo](README.md) · [Código-fonte da build 34](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.7.0-build.34.zip) · [English manual](Guide-EN.md) · [Tutorial ilustrado](https://ultimatemister.com/tutorials/mister-sdcard-studio/)
+[Resumo](README.md) · [Código-fonte da build 35](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0.zip) · [English manual](Guide-EN.md) · [Tutorial ilustrado](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28035)
 
 > **Pré-lançamento para testes.** Compila o projeto no Xcode. Começa por um cartão de teste sem dados importantes e conserva o original até confirmares que a cópia arranca na DE10-Nano. Os ensaios automáticos usam cartões simulados.
 
@@ -12,7 +12,7 @@ No menu do globo, escolhe **Seguir o macOS**, **Português**, **English**, **Esp
 
 > **A formatação, a instalação, o restauro e a clonagem eliminam as partições e os ficheiros do destino.** Confirma sempre o identificador, o leitor, a capacidade e o nome do cartão. Guarda uma cópia dos dados importantes noutro dispositivo.
 
-Na v2.7, cada sessão começa com **Quick Format** e **Verificação → Completa**. Esta combinação dispensa a escrita de zeros em todo o cartão e confirma por releitura os dados que a app instalou. **Os setores que ficarem por utilizar podem conservar dados recuperáveis.**
+Na v2.8, cada sessão começa com **Quick Format** e **Verificação → Completa**. Esta combinação dispensa a escrita de zeros em todo o cartão e confirma por releitura os dados que a app instalou. **Os setores que ficarem por utilizar podem conservar dados recuperáveis.**
 
 ![Um cartão com Mr. Fusion selecionado, Quick Format e verificação completa antes da gravação](docs/Fusion-Quick-EN.png)
 
@@ -59,7 +59,7 @@ O acesso a uma pasta pode deixar a leitura direta dos setores bloqueada. Não co
 
 ## Escolher a formatação e a verificação
 
-Os dois menus ficam na linha do **Registo**. Em janelas estreitas, procura os ícones da borracha e do escudo. As opções aplicam-se à operação seguinte, incluindo todos os destinos de um lote. Ficam bloqueadas durante a operação. Se as alterares antes de confirmar, revê a nova seleção na janela de confirmação.
+Os dois menus ficam na linha do **Registo**. Em janelas estreitas, procura os ícones da borracha e do escudo. Revê as opções iniciais antes de confirmar. Aplicam-se a todos os destinos selecionados. A formatação fica bloqueada durante a operação. Podes [alterar a releitura final de cada cartão](#alterar-a-verificação-durante-a-cópia).
 
 Em **Formatação**, escolhe uma das opções seguintes.
 
@@ -77,6 +77,30 @@ Com **Quick Format**, as duas primeiras opções fazem as mesmas verificações.
 Com a verificação **Desligada**, alguns erros de gravação podem passar despercebidos. A app mantém a validação da origem e da identidade do cartão. Confirma a estrutura das partições que cria e, na instalação por ficheiros ou na clonagem, relê sempre o MBR e o U-Boot. A gravação de uma imagem genérica mantém a estrutura fornecida pela própria imagem.
 
 **Backup** usa sempre verificação SHA-256. **Verificar sem gravar** e **Analisar sem gravar** continuam disponíveis antes da escrita. Estas ações avaliam a origem e o destino sem testar a gravação física.
+
+## Alterar a verificação durante a cópia
+
+Para terminar a cópia sem esperar pela releitura, abre o menu **06 Verificação** enquanto decorre a etapa **05 Cópia**. Confere o nome, a capacidade e o número do disco na janela que aparece antes de confirmar. A alteração aplica-se apenas a esse cartão e a essa operação.
+
+- **Um cartão** ou **Clonar** · Usa a etapa de verificação ou o escudo na barra do **Registo**. A barra indica **Verificação ativa** ou **Sem verificação dos dados**. Numa janela estreita, procura o escudo com a seta.
+- **Vários cartões** · Clica no escudo do painel do cartão pretendido. Os outros cartões mantêm as suas opções.
+- **Imagem de disco** ou **Mr. Fusion** · Usa a etapa de verificação ou o escudo durante a gravação da imagem. O número da etapa pode ser diferente do de uma cópia de ficheiros.
+
+![Controlos da verificação do destino durante uma cópia simulada](docs/Live-PT.png)
+
+| Momento | Ação | Resultado |
+| --- | --- | --- |
+| Cópia com verificação ativa | **Saltar verificação** | A aplicação termina a gravação e dispensa a releitura do destino. |
+| Cópia com verificação desligada | **Verificar após a cópia** | A aplicação vai reler os ficheiros ou a imagem e comparar as somas SHA-256. Podes voltar a mudar de opção enquanto a cópia decorre. |
+| Releitura do destino | **Parar verificação** | A releitura termina. Já não podes retomá-la nesta operação. |
+
+![Releitura dos dados gravados num cartão simulado](docs/Verify-PT.png)
+
+**Aguarda a ejeção.** A aplicação mantém a limpeza habitual na cópia de ficheiros e na clonagem e ejeta o destino. Uma imagem conserva o conteúdo e a estrutura originais. O botão de paragem do painel cancela toda a operação desse cartão e pode deixar a cópia incompleta.
+
+Se saltares ou parares a releitura, o **Histórico** e o CSV exportado indicam **Dados não verificados** e **0 bytes verificados**, mesmo que a aplicação já tenha verificado parte do cartão. Guarda o original até confirmares o resultado.
+
+Estes controlos alteram apenas a releitura final dos dados. Mantêm-se as verificações da origem, da identidade do cartão e do arranque, quando aplicáveis. A formatação e as passagens de zeros mantêm as opções iniciais. O **Backup** verifica sempre a imagem guardada e a formatação isolada em exFAT usa as opções confirmadas antes do início.
 
 ## Formatar um cartão vazio
 
@@ -178,7 +202,7 @@ O motor cria uma tabela MBR, a partição exFAT `MiSTer_Data` e a partição de 
 
 Usa apenas imagens completas e de confiança. A aplicação valida o tamanho em setores de 512 bytes, a capacidade de cada destino e as somas de referência associadas, quando disponíveis. ZIP aceita uma única imagem armazenada ou comprimida por Deflate. GZ e XZ aceitam um único fluxo. O formato IMG.GZ é processado por blocos. A extração dos outros formatos comprimidos requer espaço para a imagem integral e pelo menos 1 GiB de reserva. As imagens simples são lidas diretamente.
 
-Com **Completa** ou **Só dados gravados**, a aplicação relê a zona ocupada pela imagem e compara o respetivo SHA-256. Com **Desligada**, os dados do destino ficam por verificar. Este modo preserva a estrutura de origem e não faz limpeza ou expansão. A gravação de um ISO ou de uma imagem genérica não garante compatibilidade com a DE10-Nano.
+Se mantiveres a verificação ativa, a aplicação relê a zona ocupada pela imagem e compara o respetivo SHA-256. Se saltares ou parares a releitura, os dados do destino ficam por verificar. Este modo preserva a estrutura de origem e não faz limpeza ou expansão. A gravação de um ISO ou de uma imagem genérica não garante compatibilidade com a DE10-Nano.
 
 ## Preparar um lote
 
@@ -188,7 +212,7 @@ Com **Completa** ou **Só dados gravados**, a aplicação relê a zona ocupada p
 2. Liga os leitores. Confere os identificadores e, em **Vários cartões**, seleciona explicitamente os destinos. Se houver leitores iguais, liga-os um de cada vez para identificar o disco correspondente.
 3. Usa **Verificar sem gravar** para confirmar a origem, o espaço e os cartões sem autorização administrativa. Esta ação não testa os setores físicos.
 4. Escolhe a formatação e a verificação para todo o lote. Seleciona **Preparar**, revê a lista de destinos e confirma **Apagar e instalar**. Autoriza o lote na janela do macOS. A aplicação não recebe nem guarda a palavra-passe. Se necessário, permite ao macOS o acesso aos volumes amovíveis.
-5. Acompanha cada painel. Com **Quick Format**, a app dispensa a passagem de zeros. Com **Formatação completa**, a passagem inicial pode demorar mesmo que a origem tenha poucos ficheiros. O tempo depende do cartão, do leitor e da largura de banda USB. A estimativa refere-se à passagem atual.
+5. Acompanha cada painel e usa o respetivo escudo se precisares de ajustar a releitura desse cartão. Com **Quick Format**, a app dispensa a passagem de zeros. Com **Formatação completa**, a passagem inicial pode demorar mesmo que a origem tenha poucos ficheiros. O tempo depende do cartão, do leitor e da largura de banda USB. A estimativa refere-se à passagem atual.
 6. Aguarda a indicação de **ejeção** de cada destino. Podes substituí-lo e confirmar outro lote enquanto as restantes operações continuam. Cada novo lote requer nova confirmação e autorização. O botão de paragem de um painel cancela apenas essa operação. Uma interrupção após o início da escrita pode deixar o cartão incompleto.
 
 A app pode reutilizar uma origem extraída e validada durante a sessão. Alterações à origem invalidam a reutilização. Usa o botão circular ao lado de **Origem verificada** para libertar os temporários. A mudança de modo ou de origem fica bloqueada durante operações. Os pedidos de autorização e a criação de tabelas de partições são coordenados para evitar sobreposição. A formatação integral, as cópias e as verificações de diferentes cartões podem decorrer em paralelo.
@@ -199,20 +223,28 @@ A app pode reutilizar uma origem extraída e validada durante a sessão. Altera�
 - Se a verificação SHA-256 falhar, guarda o original. Volta a validar a origem e verifica o leitor e o cartão de destino antes de tentar outra vez. Não uses como cópia de segurança um cartão com erro ou uma preparação interrompida.
 - Se o macOS indicar uma ejeção incorreta, confirma no Finder qual foi o volume afetado. A indicação de sucesso num leitor não confirma a ejeção de outro.
 
+### Porque está bloqueado o seletor de verificação?
+
+O seletor define a opção inicial antes da confirmação. Durante a cópia ou a releitura, usa a [etapa de verificação ou o escudo](#alterar-a-verificação-durante-a-cópia) do destino. Não podes retomar uma releitura interrompida nem alterá-la na limpeza ou ejeção. A verificação do backup é obrigatória.
+
+### Porque aparece «Ejetado · sem verificação dos dados»?
+
+A releitura final estava desligada ou foi omitida ou interrompida. A ejeção, por si só, não confirma a integridade dos ficheiros ou da imagem. Conserva a origem. Na próxima preparação, mantém a verificação ativa até ao fim.
+
 ## Histórico e segurança
 
-- **Histórico** apresenta totais diários, tempo médio, erros e exportação CSV por filtro. O detalhe de cada preparação ou clonagem inclui as opções de formatação e verificação. Apenas os dados verificados no destino entram em **Dados verificados**. Uma gravação concluída com a verificação desligada acrescenta zero bytes a esse total. Os registos ficam na conta local em `~/Library/Application Support/MiSTer SDCard Studio Production`. O registo textual fica em `~/Library/Logs/MiSTer SDCard Studio Production`.
+- **Histórico** apresenta totais diários, tempo médio, erros e exportação CSV por filtro. O detalhe de cada preparação ou clonagem inclui as opções de formatação e verificação. Apenas os dados verificados no destino entram em **Dados verificados**. Se saltares ou interromperes a releitura, a gravação acrescenta zero bytes a esse total. Os registos ficam na conta local em `~/Library/Application Support/MiSTer SDCard Studio Production`. O registo textual fica em `~/Library/Logs/MiSTer SDCard Studio Production`.
 - Cada tarefa tem uma identidade de cartão, identificação de operação e canal local próprio. O motor Python corre com a conta do utilizador. A app pede ao macOS direitos de acesso específicos para cada dispositivo e recebe um descritor do utilitário authopen. O teste de acesso e o backup só pedem leitura. A app confirma a identidade do cartão antes e depois da autorização. Um novo cartão não herda a autorização do anterior. O motor exclui discos internos do sistema, dispositivos virtuais, volumes protegidos, leitores não reconhecidos e setores de tamanho incompatível.
 - Podes filtrar o registo por disco. Na barra de menus do macOS, usa **Visualização → Escrita mecânica** para ligar ou desligar a animação. O nome do menu depende do idioma do macOS (**View** em inglês). A animação respeita a redução de movimento. **Copiar** inclui todo o texto disponível mesmo durante a animação.
 - Se o cartão for mudar de mãos, tem em conta que **Quick Format** pode deixar dados recuperáveis e que a escrita de zeros na superfície lógica não garante uma eliminação forense.
 
 ## Acerca do MiSTer SDCard Studio
 
-Abre **MiSTer SDCard Studio → Acerca do MiSTer SDCard Studio** para confirmar a versão e o número da compilação. Se tiveres várias cópias no Mac, procura **v2.7.0 · Build 34**. A janela apresenta os créditos de Ricardo Saraiva e da UltimateMiSTer.com.
+Abre **MiSTer SDCard Studio → Acerca do MiSTer SDCard Studio** para confirmar a versão e o número da compilação. Se tiveres várias cópias no Mac, procura **v2.8.0 · Build 35**. A linha de créditos diz «Developed by Ricardo Saraiva».
 
-<img src="docs/About.png" width="420" alt="Janela Acerca do MiSTer SDCard Studio v2.7.0, build 34, com o nome de Ricardo Saraiva">
+<img src="docs/About.png" width="420" alt="Janela Acerca do MiSTer SDCard Studio v2.8.0, build 35, com o nome de Ricardo Saraiva">
 
-*Uma pista para os fãs do retro. Experimenta clicar no ícone do cartão SD.*
+**Contacto** · [sales@ultimatemister.com](mailto:sales@ultimatemister.com) · [WhatsApp](https://wa.me/351924314187) · [UltimateMiSTer.com](https://ultimatemister.com/)
 
 ## Xcode e testes
 
@@ -230,7 +262,7 @@ xcodebuild -project MiSTerSD.xcodeproj -scheme MiSTerSD -configuration Release -
 
 A soma de `tools.py` está fixada em `Seal.swift`. Se alterares o motor, revê as alterações, corre os testes e atualiza a constante com o resultado de `shasum -a 256 tools.py` antes de recompilar. O utilitário authopen recebe a autorização pela entrada padrão. O motor verifica o tipo de dispositivo, a identidade e o modo de acesso do descritor recebido.
 
-Os testes usam ficheiros temporários, canais UNIX e discos virtuais em memória. Os ensaios cobrem concorrência, substituição de cartão, cancelamento, alterações da origem, ZIP, GZ, XZ, SHA-256, falhas de leitura, histórico e CSV. O renderizador em Tests/Preview.swift utiliza dados de demonstração. Nenhum teste automático autoriza escrita física. Os testes de backup simulam cartões protegidos, mudança de leitor, cancelamento, falta de espaço, adulteração dos dados, conflitos de nomes e restauro por blocos. Os testes de clonagem incluem a passagem simulada de 128 para 256 GB, a exclusão da própria origem como destino, alterações antes de confirmar, erros de leitura e a verificação dos ficheiros copiados. Os testes de acesso cobrem a leitura limitada a 512 bytes, a mudança do cartão e a recusa de permissões. Os testes de formatação incluem falhas de leitura, cancelamento, troca de cartão e validação da partição. Os testes da interface com o motor simulado cobrem a predefinição Quick Format com verificação completa, as mudanças de opções antes da confirmação e o bloqueio de alterações durante a escrita.
+Os testes usam ficheiros temporários, canais UNIX e discos virtuais em memória. Os ensaios cobrem concorrência, substituição de cartão, cancelamento, alterações da origem, ZIP, GZ, XZ, SHA-256, falhas de leitura, histórico e CSV. O renderizador em Tests/Preview.swift utiliza dados de demonstração. Nenhum teste automático autoriza escrita física. Os testes de backup simulam cartões protegidos, mudança de leitor, cancelamento, falta de espaço, adulteração dos dados, conflitos de nomes e restauro por blocos. Os testes de clonagem incluem a passagem simulada de 128 para 256 GB, a exclusão da própria origem como destino, alterações antes de confirmar, erros de leitura e a verificação dos ficheiros copiados. Os testes de acesso cobrem a leitura limitada a 512 bytes, a mudança do cartão e a recusa de permissões. Os testes de formatação incluem falhas de leitura, cancelamento, troca de cartão e validação da partição. Os testes da interface com o motor simulado cobrem a predefinição Quick Format com verificação completa, as mudanças de opções antes da confirmação e a alteração da releitura final de um único cartão sem alterar a formatação.
 
 **Validação em equipamento real**
 
@@ -238,3 +270,4 @@ Os testes usam ficheiros temporários, canais UNIX e discos virtuais em memória
 - **2.6.1 de desenvolvimento** registou o erro `-69673` na verificação do exFAT após a formatação isolada. Numa operação separada, a instalação a partir de ficheiros passou na verificação SHA-256 e o cartão foi ejetado.
 - **2.7.0 (build 32)** verificou o exFAT, montou o cartão e voltou a selecioná-lo após um Quick Format isolado num Mac com leitor SD integrado. Na instalação seguinte, os 27 541 ficheiros passaram na verificação SHA-256 e a aplicação ejetou o cartão. O erro `-69673` ainda pode ocorrer noutras tentativas. Falta validar em equipamento real o backup, o restauro, a clonagem com dois leitores e o arranque na DE10-Nano.
 - **As builds 33 e 34** incluem o teste automático de leitura. Os testes simulados abrangem a remoção, a reinserção, o adiamento da autorização até à preparação, leituras incompletas e trocas de cartão. Falta testar em equipamento real uma gravação completa com a autorização adiada até à preparação.
+- **2.8.0 (build 35)** inclui testes simulados da mudança de verificação durante a cópia, da interrupção da releitura e do registo de dados não verificados. Falta validar estes controlos num cartão físico.

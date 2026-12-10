@@ -6,6 +6,33 @@ rows=[dict(id='falso'+str(n),disk='fake'+str(n),label='SD de teste',capacity='12
 listed=rows.copy()
 for line in sys.stdin:
     p=json.loads(line)
+    if p['op']=='write' and p['source']=='/live-test':
+        assert p['approved']=='APAGAR' and p['format']=='mister'
+        assert p['eraseMode']=='quick' and p['verification']=='full'
+        assert [i['disk'] for i in p['items']]==['fake0','fake1']
+        live_job=p['job']
+        live_changes=[('falso0',False),('falso0',True),('falso0',False)]
+        for target in ('falso0','falso1'):
+            reply('readback',job=live_job,cid=target,readbackStage='copy',readback=True,phase='')
+            reply('progress',job=live_job,cid=target,phase='A copiar a MiSTer',fraction=.61)
+        reply('readback',job='stale',cid='falso1',readbackStage='closed',readback=False)
+        continue
+    if p['op']=='setReadback':
+        target,value=live_changes.pop(0)
+        assert p==dict(op='setReadback',job=live_job,cid=target,enabled=value)
+        if not live_changes:
+            for target,verified in [('falso0',False),('falso1',True)]:
+                reply('readback',job=live_job,cid=target,readbackStage='closed',readback=verified)
+                reply('progress',job=live_job,cid=target,phase='A ejetar o cartão',fraction=.995)
+                reply('done',job=live_job,cid=target,readback=verified,phase='Cartão preparado e ejetado',
+                      fraction=1,detail='OK' if verified else 'Sem verificação do destino.',bytes=12345)
+        else:
+            reply('readback',job=live_job,cid=target,readbackStage='copy',readback=value)
+            if value:
+                for target in ('falso0','falso1'):
+                    reply('readback',job=live_job,cid=target,readbackStage='verify',readback=True)
+                    reply('progress',job=live_job,cid=target,phase='A verificar o cartão',fraction=.85)
+        continue
     # The write options belong only to an explicitly approved request.
     if p['op'] in ('write','fullFormat','clone'):
         assert p['approved']=='APAGAR'

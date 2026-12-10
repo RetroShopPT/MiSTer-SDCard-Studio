@@ -73,8 +73,49 @@ struct BackupPanel: View {
     }
 }
 
-struct SourcePanel: View {
+// Automatic discovery stays silent. A manual refresh uses the existing icon slot.
+struct RefreshReaders: View {
     @ObservedObject var model: StudioModel
+    var body: some View {
+        Button { model.refresh(manual:true) } label: {
+            Label {
+                Text(L("Atualizar"))
+            } icon: {
+                Image(systemName:"arrow.clockwise")
+                    .opacity(model.manualScan ? 0 : 1)
+                    .overlay {
+                        if model.manualScan { ProgressView().controlSize(.mini) }
+                    }
+            }
+        }
+        .fixedSize()
+        .disabled(!model.canScanReaders || model.manualScan)
+        .keyboardShortcut("r",modifiers:.command)
+    }
+}
+
+// StudioView observes the model. Compare snapshots so progress updates do not
+// keep rebuilding the source picker and its native buttons during a transfer.
+struct SourcePanel: View, Equatable {
+    private struct StateKey: Equatable {
+        let source: URL?
+        let name: String
+        let format: OriginKind
+        let verification: VerifyMode
+        let cached, busy, refreshing, downloading: Bool
+        let language: String
+    }
+    let model: StudioModel
+    private let key: StateKey
+    @MainActor init(model:StudioModel) {
+        self.model = model
+        key = StateKey(source:model.source,name:model.masterName,format:model.format,
+                       verification:model.verification,cached:model.cached,busy:model.busy,
+                       refreshing:model.refreshing,downloading:model.downloading,language:StudioLanguage.code)
+    }
+    nonisolated static func ==(lhs:Self,rhs:Self) -> Bool {
+        lhs.model === rhs.model && lhs.key == rhs.key
+    }
     var body: some View {
         HStack(spacing:12) {
             Image(systemName:model.format == .fusion ? "cpu.fill" : model.format == .image ? "externaldrive.fill" : model.source?.hasDirectoryPath == true ? "folder.fill" : "doc.zipper")
@@ -131,6 +172,7 @@ struct LanePanel: View {
         return colors[lane.step]
     }
     private var ink: Color {
+        if lane.unverifiedResult { return scheme == .dark ? .orange : Color(red:0.65,green:0.32,blue:0.02) }
         if lane.good { return scheme == .dark ? .mint : Color(red:0,green:0.44,blue:0.29) }
         if lane.state == "error" { return .red }
         return .primary
@@ -183,7 +225,7 @@ struct LanePanel: View {
                 }
                 SpectrumBlocks(lane:lane,compact:!single)
                     .frame(height:single ? 40 : 23).accessibilityHidden(true)
-                if single && (lane.write || (backup && lane.state != "idle")) { OperationStages(lane:lane).padding(.vertical,4) }
+                if single && (lane.write || (backup && lane.state != "idle")) { OperationStages(model:model,lane:lane).padding(.vertical,4) }
                 HStack(spacing:6) {
                     Text(single && !lane.detail.isEmpty ? lane.detail : smallDetail)
                         .lineLimit(single ? 3 : 1).truncationMode(.tail).help(lane.detail)
@@ -203,6 +245,17 @@ struct LanePanel: View {
 
     @ViewBuilder var rowActions: some View {
         HStack(spacing:10) {
+            if !single && lane.hasReadbackControl {
+                ReadbackButton(model:model,lane:lane) {
+                    HStack(spacing:3) {
+                        if lane.readbackPending { ProgressView().controlSize(.mini) }
+                        else { Image(systemName:lane.readbackEnabled ? "shield.fill" : "shield.slash.fill") }
+                        Image(systemName:"chevron.down").font(.system(size:9,weight:.bold))
+                    }
+                    .font(.system(size:14,weight:.semibold)).foregroundStyle(lane.readbackEnabled ? Color.accentColor : Color.orange)
+                    .frame(width:42,height:24).background(.secondary.opacity(0.10),in:RoundedRectangle(cornerRadius:6))
+                }
+            }
             if !single && !lane.log.isEmpty {
                 Button { model.filter = model.filter == c.id ? "" : c.id } label: {
                     Image(systemName:model.filter == c.id ? "text.bubble.fill" : "text.bubble")
@@ -225,12 +278,86 @@ struct LanePanel: View {
     }
 }
 
+// This button changes only the readback of the current target. The original
+// formatting and verification options remain frozen for the rest of the job.
+extension Lane {
+    var hasReadbackControl: Bool {
+        active && write && !fullFormat && !backup &&
+        (readbackStage == "copy" || readbackStage == "verify")
+    }
+}
+
+struct ReadbackButton<Content: View>: View {
+    @ObservedObject var model: StudioModel
+    let lane: Lane
+    @ViewBuilder let content: () -> Content
+    @State private var request: Lane?
+
+    private func action(_ item: Lane) -> String {
+        if item.readbackStage == "verify" { return L("Parar verificação") }
+        return L(item.readbackEnabled ? "Saltar verificação" : "Verificar após a cópia")
+    }
+
+    private func explanation(_ item: Lane) -> String {
+        if item.readbackStage == "verify" {
+            return L("A cópia terminou. Só a releitura vai parar. Aguarda a ejeção. O histórico indicará que os dados não foram verificados.")
+        }
+        if item.readbackEnabled {
+            return L("A cópia continua até ao fim. O cartão será ejetado sem verificar os dados. Podes voltar a ativar a verificação durante a cópia.")
+        }
+        return L("A aplicação vai reler os dados gravados neste cartão e comparar as somas SHA-256 antes de o ejetar.")
+    }
+
+    private func confirmation(_ item: Lane) -> some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack(spacing:7) {
+                Image(systemName:item.readbackEnabled ? "exclamationmark.triangle.fill" : "shield")
+                    .foregroundStyle(item.readbackEnabled ? Color.orange : Color.accentColor)
+                Text(L("Verificação do destino")).font(.headline)
+            }
+            Text(item.card.displayLabel+" · "+item.card.capacity+" · "+item.card.disk)
+                .font(.system(.callout,design:.monospaced)).foregroundStyle(.secondary)
+                .lineLimit(2).truncationMode(.middle)
+            Text(explanation(item)).fixedSize(horizontal:false,vertical:true)
+            HStack {
+                Spacer(minLength:0)
+                Button(L("Cancelar")) { request = nil }.keyboardShortcut(.cancelAction)
+                Button(action(item)) {
+                    request = nil
+                    // The model rechecks this original target, job and phase.
+                    model.setReadback(item,enabled:!item.readbackEnabled)
+                }.buttonStyle(.borderedProminent)
+            }
+        }
+        .controlSize(.regular).padding(16).frame(width:348)
+    }
+
+    private var trigger: some View {
+        let help = action(lane) + " · " + lane.card.disk
+        let caption = L("Verificação") + " · " + help
+        return Button(action:{ request = lane },label:{ content().contentShape(Rectangle()) })
+            .buttonStyle(.plain)
+            .disabled(!lane.canAdjustReadback || lane.readbackPending)
+            .accessibilityLabel(Text(caption))
+            .help(Text(help))
+    }
+
+    var body: some View {
+        trigger
+            .popover(item:$request,arrowEdge:.bottom) { (item: Lane) in confirmation(item) }
+            .onChange(of:lane.readbackStage) { _,_ in request = nil }
+            .onChange(of:lane.readbackEnabled) { _,_ in request = nil }
+            .onChange(of:lane.batch) { _,_ in request = nil }
+    }
+}
+
 // Keep the engine’s step numbers stable and only show stages the chosen job executes.
 private struct OperationStages: View {
+    @ObservedObject var model: StudioModel
     let lane: Lane
     private var entries: [(Int,String)] {
         if lane.backup { return [(0,L("Autorização")),(1,L("Leitura")),(2,L("Verificação"))] }
-        let check = lane.verification != .off
+        let check = lane.verification != .off || (!lane.fullFormat && !lane.readbackStage.isEmpty)
         let quick = lane.eraseMode == .quick
         var rows = [(0,L("Autorização"))]
         if lane.fullFormat {
@@ -269,7 +396,8 @@ private struct OperationStages: View {
     var body: some View {
         let rows = entries
         let visible = rows.lastIndex { $0.0 <= current } ?? 0
-        return SpectrumStages(names:rows.map { $0.1 },step:visible,lane:lane)
+        let readback = lane.backup || lane.fullFormat ? nil : rows.firstIndex { $0.0 == 5 }
+        return SpectrumStages(model:model,names:rows.map { $0.1 },step:visible,lane:lane,readbackIndex:readback)
     }
 }
 
@@ -415,6 +543,9 @@ struct ClonePanel: View {
     private var source: SDCard? { model.cloneSource }
     private var target: SDCard? { model.cloneTarget ?? model.cloneLane?.card }
     private var heading: String {
+        if let item = model.cloneLane, item.write, !item.readbackStage.isEmpty {
+            return L(item.readbackEnabled ? "Arranque e ficheiros · Verificação SHA-256" : "Sem verificação dos dados")
+        }
         if !model.cloneSummary.isEmpty { return model.cloneSummary }
         return model.verification == .off ? L("Arranque e ficheiros")+" · "+L("Sem verificação dos dados") : L("Arranque e ficheiros · Verificação SHA-256")
     }
@@ -425,9 +556,7 @@ struct ClonePanel: View {
                 Text(L("Clonagem MiSTer")).font(.headline)
                 Text(heading).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(heading)
                 Spacer()
-                if model.scanning { ProgressView().controlSize(.small) }
-                Button { model.refresh() } label: { Label(L("Atualizar"),systemImage:"arrow.clockwise") }
-                    .disabled(model.busy || model.scanning).keyboardShortcut("r",modifiers:.command)
+                RefreshReaders(model:model)
             }.frame(height:24)
             HStack(spacing:12) {
                 CloneCard(source:true,card:source,options:model.cloneSources,locked:model.busy,
@@ -438,7 +567,7 @@ struct ClonePanel: View {
                 CloneCard(source:false,card:target,options:model.cloneTargets,locked:model.busy || source == nil,
                           result:model.cloneLane,erase:model.eraseMode,select:model.pickCloneTarget)
             }
-            CloneProgress(lane:model.cloneLane,hasPair:source != nil && model.cloneTarget != nil,stop:stop)
+            CloneProgress(model:model,lane:model.cloneLane,hasPair:source != nil && model.cloneTarget != nil,stop:stop)
         }
     }
 }
@@ -510,6 +639,7 @@ private struct CloneCard: View {
 }
 
 private struct CloneProgress: View {
+    @ObservedObject var model: StudioModel
     let lane: Lane?
     let hasPair: Bool
     let stop: (Lane) -> Void
@@ -531,7 +661,7 @@ private struct CloneProgress: View {
         VStack(alignment:.leading,spacing:9) {
             HStack(spacing:10) {
                 Text(status).font(.headline).lineLimit(1).truncationMode(.tail).help(status)
-                    .foregroundStyle(lane?.state == "error" ? Color.red : Color.primary)
+                    .foregroundStyle(lane?.unverifiedResult == true ? Color.orange : lane?.state == "error" ? Color.red : Color.primary)
                 Spacer(minLength:8)
                 if let lane, lane.active {
                     Button { stop(lane) } label: { Image(systemName:"stop.circle").font(.system(size:19)) }
@@ -545,7 +675,7 @@ private struct CloneProgress: View {
             SpectrumBlocks(lane:lane,compact:false)
                 .frame(height:42).accessibilityHidden(true)
             if let lane, lane.write {
-                OperationStages(lane:lane)
+                OperationStages(model:model,lane:lane)
             }
             HStack(spacing:8) {
                 Text(caption).lineLimit(2).truncationMode(.middle).help(caption)
