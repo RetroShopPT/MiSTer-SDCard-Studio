@@ -1,5 +1,7 @@
 // Mensagens do motor de preparação. A ordem de cada tradução é EN, ES e FR.
 let engineText: [String: [String]] = [
+    "O macOS não conseguiu desmontar o volume para verificação.": ["macOS could not unmount the volume for verification.", "macOS no pudo desmontar el volumen para verificarlo.", "macOS n’a pas pu démonter le volume pour le vérifier."],
+    "Volume ocupado (-69673). A repetir apenas a verificação.": ["Volume busy (-69673). Retrying verification only.", "Volumen ocupado (-69673). Solo se repite la verificación.", "Volume occupé (-69673). Seule la vérification est relancée."],
     "O macOS demorou a identificar os discos. Mantém o cartão ligado e tenta atualizar.": ["macOS took too long to identify the disks. Keep the card connected and try Refresh.","macOS tardó en identificar los discos. Mantén la tarjeta conectada y pulsa Actualizar.","macOS tarde à identifier les disques. Laissez la carte connectée et actualisez la liste."],
     "Usa Ejetar ou o Finder antes de retirar o cartão.": ["Use Eject or Finder before removing the card.","Usa Expulsar o el Finder antes de retirar la tarjeta.","Utilisez Éjecter ou le Finder avant de retirer la carte."],
     "A confirmar a montagem": ["Checking mount", "Confirmando el montaje", "Vérification du montage"],

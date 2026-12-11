@@ -85,6 +85,9 @@ final class StudioModel: NSObject, ObservableObject {
     private var refreshTask: Task<Void,Never>?
     private var scanTimer: Task<Void,Never>?
     private var scanAgain = false
+    // A discovery request excludes the readers owned by jobs at its start.
+    // That snapshot cannot describe a reader which finished during the scan.
+    private var scanInvalidated = false
     private var stopping = false
     private var lastCardIDs: [String] = []
     private var firstScan = true
@@ -287,6 +290,7 @@ final class StudioModel: NSObject, ObservableObject {
         guard !busy, !downloading, target != mode else { return }
         let changeRole = mode == .backup || target == .backup || mode == .clone || target == .clone
         if changeRole {
+            if scanning { scanInvalidated = true }
             explicitTarget = target != .backup
             readChecks.removeAll()
             cloneSources = []
@@ -317,7 +321,7 @@ final class StudioModel: NSObject, ObservableObject {
     func start() {
         guard starting else { return }
         starting = false
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MiSTer SDCard Studio Production")
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MiSTer SDCard Studio 2.9 RC1")
         do {
             try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
             let path = dir.appendingPathComponent("MiSTer-\(Int(Date().timeIntervalSince1970)).log")
@@ -675,6 +679,8 @@ final class StudioModel: NSObject, ObservableObject {
         ejection = nil
         syncActivity()
         scanning = false
+        scanAgain = false
+        scanInvalidated = false
         manualScan = false
         refreshing = false
         cached = false
@@ -682,10 +688,20 @@ final class StudioModel: NSObject, ObservableObject {
         append(error)
         for lane in running { finish(lane,result:"error",detail:error,bytes:0) }
         cards = []
+        // A receipt is meaningful only in the helper session that produced it.
+        discardDetachedReviews(liveIDs: [])
         automaticJob = nil
         readChecks.removeAll()
         checked = []
         updateCloneCards(sources:[],targets:[])
+    }
+    private func discardDetachedReviews(liveIDs: Set<String>) {
+        // Keep transfer and backup results for the operator. A finished read
+        // check or source review must not suppress a new insertion's probe.
+        for lane in Array(lanes.values) where !lane.active && !lane.write &&
+            !lane.backup && lane.cloneSource == nil && !liveIDs.contains(lane.id) {
+            dismiss(lane)
+        }
     }
     func updateCards(_ available: [SDCard], successfulScan: Bool = true) {
         let activeDisks = Set(running.map{$0.card.disk})
@@ -735,9 +751,7 @@ final class StudioModel: NSObject, ObservableObject {
                 dismiss(l)
             }
         }
-        for lane in Array(lanes.values) where lane.accessTest && !lane.active && !liveIDs.contains(lane.id) {
-            dismiss(lane)
-        }
+        discardDetachedReviews(liveIDs:liveIDs)
         if !ids.contains(singleID) && lanes[singleID]?.active != true && lanes[singleID]?.write != true && lanes[singleID]?.backup != true { singleID = "" }
         if mode == .backup && !busy && next.count == 1 && (singleID.isEmpty || lanes[singleID]?.state == "done") {
             singleID = next[0].id
@@ -746,6 +760,7 @@ final class StudioModel: NSObject, ObservableObject {
         if !filter.isEmpty && !visible.contains(where:{$0.id==filter}) { filter = "" }
     }
     private func consume(_ line: String) {
+        guard !stopping else { return }
         guard let message = try? JSONDecoder().decode(StudioEvent.self,from:Data(line.utf8)) else {
             if !line.isEmpty { append(String(line.prefix(450))) }
             return
@@ -756,13 +771,16 @@ final class StudioModel: NSObject, ObservableObject {
         }
         switch message.kind {
         case "cards", "scanError", "backupCards", "backupScanError", "cloneCards", "cloneScanError":
+            guard scanning else { return }
             scanning = false
+            let obsolete = scanInvalidated
+            scanInvalidated = false
             defer { if !scanning && manualScan { manualScan = false } }
             // If the user clicked while an automatic scan was in flight, wait
             // for that scan and recheck the exact disk before sending anything.
             if let pending = ejection {
                 scanAgain = false
-                if message.kind == "cards", message.cards?.contains(where:{
+                if !obsolete, message.kind == "cards", message.cards?.contains(where:{
                     $0.id == pending.card.id && $0.disk == pending.card.disk
                 }) == true {
                     sendEjection(pending)
@@ -773,7 +791,7 @@ final class StudioModel: NSObject, ObservableObject {
                 return
             }
             // Uma pesquisa anterior à mudança de modo nunca fornece cartões à outra função.
-            if message.kind.hasPrefix("backup") != (mode == .backup) || message.kind.hasPrefix("clone") != (mode == .clone) {
+            if obsolete || message.kind.hasPrefix("backup") != (mode == .backup) || message.kind.hasPrefix("clone") != (mode == .clone) {
                 scanAgain = false
                 refresh()
                 return
@@ -792,7 +810,13 @@ final class StudioModel: NSObject, ObservableObject {
             if mode != .backup && mode != .clone { append(L("A origem foi libertada. A próxima operação volta a verificar os ficheiros.")) }
             return
         case "rejected":
-            refreshing = false
+            // A delayed refusal for a retired probe must not overwrite the
+            // current job's error or unlock a separate pending release.
+            if let job = message.job, !job.isEmpty {
+                guard running.contains(where: { $0.batch == job }) else { return }
+            } else {
+                refreshing = false
+            }
             error = E(message.detail ?? L("Pedido recusado."))
             append(error)
             for l in running where l.batch == message.job { finish(l,result:"error",detail:error,bytes:0) }
@@ -837,6 +861,7 @@ final class StudioModel: NSObject, ObservableObject {
         }
     }
     private func finish(_ lane: Lane,result: String,detail: String,bytes: Int64) {
+        if scanning { scanInvalidated = true }
         var l = lane
         l.end = Date()
         l.state = result

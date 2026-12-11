@@ -9,7 +9,7 @@ enum FusionImage {
     static let archiveSHA = "0c18c67b84b506f8a5414052eadfdf3b38c0d87631234f4be8af56d576a927f8"
     static var file: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/MiSTer SDCard Studio Production/MrFusion",isDirectory:true)
+            .appendingPathComponent("Library/Application Support/MiSTer SDCard Studio 2.9 RC1/MrFusion",isDirectory:true)
             .appendingPathComponent(name)
     }
     static var available: URL? {

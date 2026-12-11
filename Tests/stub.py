@@ -4,8 +4,16 @@ def reply(kind,**kw): print(json.dumps(dict(kind=kind,**kw)),flush=True)
 rows=[dict(id='falso'+str(n),disk='fake'+str(n),label='SD de teste',capacity='128 GB',
            bus='virtual',reader='Simulador',used='1 MB',detail='Apenas simulação') for n in range(4)]
 listed=rows.copy()
+omit_review_once=False
 for line in sys.stdin:
     p=json.loads(line)
+    if p['op']=='write' and p['source']=='/missing-readback':
+        assert p['approved']=='APAGAR' and p['format']=='mister'
+        assert p['eraseMode']=='quick' and p['verification']=='full'
+        assert p['items']==[dict(cid='falso1',disk='fake1',receipt='')]
+        # A legacy or truncated completion has a byte count, but no receipt.
+        reply('done',job=p['job'],cid='falso1',phase='Simulação',fraction=1,bytes=99)
+        continue
     if p['op']=='write' and p['source']=='/live-test':
         assert p['approved']=='APAGAR' and p['format']=='mister'
         assert p['eraseMode']=='quick' and p['verification']=='full'
@@ -64,7 +72,10 @@ for line in sys.stdin:
             reply('ejected',job=p['job'],cid=p['cid'],state='done',detail='Cartão ejetado.')
         continue
     if p['op']=='list':
-        reply('cards',cards=listed)
+        # A list already begun while fake1 was occupied omits it, even if
+        # verification happened to finish before the list reached the UI.
+        reply('cards',cards=[r for r in listed if not omit_review_once or r['id']!='falso1'])
+        omit_review_once=False
     elif p['op']=='fullFormat':
         assert p.pop('protectSource')=='/dummy/disc.img'
         assert set(p)=={'op','job','language','approved','items'} and p['language']=='en'
@@ -101,7 +112,7 @@ for line in sys.stdin:
                   detail='27 541 ficheiros · 8,8 GB',bytes=8807035218,receipt='c'*64)
         else:
             assert p['approved']=='APAGAR' and p['receipt']=='c'*64
-            reply('done',job=p['job'],cid='falso1',fraction=1,phase='Cartão preparado e ejetado',
+            reply('done',job=p['job'],cid='falso1',fraction=1,readback=True,phase='Cartão preparado e ejetado',
                   detail='27 541 ficheiros verificados · 8,8 GB',bytes=8807035218)
     elif p['op']=='backup':
         assert set(p)=={'op','language','target','items','job'}
@@ -114,6 +125,10 @@ for line in sys.stdin:
         reply('released')
     elif p['op'] in ['validate','write']:
         assert all(x['disk'].startswith('fake') for x in p['items'])
+        if p['op']=='validate' and p['source']=='/scan-race':
+            assert len(p['items'])==1 and p['items'][0]['cid']=='falso1'
+            omit_review_once=True
+            reply('rejected',job='retired-probe',detail='stale refusal')
         for j in p['items']:
             reply('progress',job=p['job'],cid=j['cid'],fraction=.59,phase='Teste',detail='Apenas simulação',speed=1000000,eta=10)
         for j in reversed(p['items']):
@@ -122,8 +137,8 @@ for line in sys.stdin:
             else:
                 assert p.get('approved')=='APAGAR' and j.get('receipt')=='fake'
                 if actual==('quick','off'):
-                    reply('done',job=p['job'],cid=j['cid'],fraction=1,phase='Imagem gravada e ejetada',
+                    reply('done',job=p['job'],cid=j['cid'],fraction=1,readback=False,phase='Imagem gravada e ejetada',
                           detail='No readback',bytes=125829120)
                     continue
                 good=j['disk']!='fake1'
-                reply('done' if good else 'error',job=p['job'],cid=j['cid'],fraction=1,phase='Simulação',detail='OK' if good else 'Falha simulada',bytes=8807035218 if good else 0)
+                reply('done' if good else 'error',job=p['job'],cid=j['cid'],fraction=1,readback=good,phase='Simulação',detail='OK' if good else 'Falha simulada',bytes=8807035218 if good else 0)

@@ -16,7 +16,7 @@ enum StudioBrand {
         // Omit only a zero patch, retaining versions such as 2.7.1 and 2.10.
         let parts = version.split(separator: ".")
         let display = parts.count == 3 && parts.last == "0" ? String(version.dropLast(2)) : version
-        return name + " v" + display
+        return name + " v" + display + " RC1"
     }
 
     static let windowTitle = title(version:
@@ -126,7 +126,7 @@ struct StudioAbout: View {
         let release = info?["CFBundleShortVersionString"] as? String
             ?? ProcessInfo.processInfo.environment["MISTER_PREVIEW_VERSION"] ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
-        return "v\(release)  ·  Build \(build)"
+        return "v\(release) RC1  ·  Build \(build)"
     }
 
     private var contacts: some View {

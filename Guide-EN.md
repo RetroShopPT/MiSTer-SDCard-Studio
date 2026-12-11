@@ -1,20 +1,26 @@
-# MiSTer SDCard Studio v2.8.0 · Build 36 · User manual
+# MiSTer SDCard Studio v2.9.0 RC1 · Build 37 · User manual
 
 **Production Studio by UltimateMiSTer.com**
 
-[Overview](README.md) · [Download build 36 source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0-build.36.zip) · [Manual em português](README.pt-PT.md) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28036)
+[Overview](README.md) · [RC1 source ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.9.0-rc.1.zip) · [Manual em português](README.pt-PT.md) · [Illustrated tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28036)
 
 **Apple Silicon · macOS 14 or later · Xcode · English / Português / Español / Français**
 
 For a fresh install, start with **Mr. Fusion**. To keep your setup and use the space on a larger card, choose **Clone**. To preserve the original card, make a verified **Backup** first.
 
-> **Source preview for testing.** Formatting, installing, restoring and cloning replace the target’s existing partitions and files. Keep the original and a separate backup. Test on a spare card first. The screenshots and automated tests use simulated cards. See the [exFAT verification warning](#exfat-verification-error-69673) before formatting a card.
+> **Source prerelease for testing.** Screenshots and the web tutorial illustrate version 2.8. Formatting, installing, restoring and cloning replace the target’s existing partitions and files. Keep the original and a separate backup. Test on a spare card first. The screenshots and automated tests use simulated cards. See the [exFAT verification warning](#exfat-verification-error-69673) before formatting a card.
 
-Studio v2.8 starts each session with **Quick Format** and **Verification → Full**. It skips the zero pass across the entire card and reads back the data it installs. **Old data may remain recoverable in unused sectors.**
+Studio v2.9 starts each session with **Quick Format** and **Verification → Full**. It skips the zero pass across the entire card and reads back the data it installs. **Old data may remain recoverable in unused sectors.**
 
 ![Single Card ready to write Mr. Fusion with Quick Format and Full verification selected in the Log header](docs/Fusion-Quick-EN.png)
 
 *Before writing, check the two menus beside Log. The sunset header shows the app version next to the title.*
+
+## What changed in RC1
+
+- Studio discards an old check when it detects removal. A late scan can no longer clear a newer result.
+- Only an explicit readback confirmation adds verified bytes to History. Stopping verification on the last block still reports any SHA-256 mismatch detected for that file.
+- Before confirming a backup, Studio rechecks the saved checksum files and image metadata. If macOS reports −69673 after a standalone format, Studio checks the card and volume before retrying verification once.
 
 ## Find your workflow
 
@@ -31,7 +37,7 @@ Studio v2.8 starts each session with **Quick Format** and **Verification → Ful
 
 ## Before the first write
 
-1. Extract the source ZIP, open **MiSTerSD.xcodeproj** in Xcode, select **MiSTerSD → My Mac** and press **⌘R**. The project uses Python 3 from Apple’s developer tools. No Terminal window is needed for card operations.
+1. Install Xcode, extract the ZIP and open **Validar-e-Instalar.command**. This builds a separate local app with the existing production volume exclusions. Building directly in Xcode uses an empty exclusion list. The project uses Python 3 from Apple’s developer tools. To test the build without installing, run `/bin/bash Validar-e-Instalar.command --test-only` from the unzipped folder. Use `--no-open` to install without launching. RC1 keeps a separate history and refuses to replace an existing RC1 installation.
 2. Use the globe menu for **English, Português, Español or Français**. Disconnect unrelated drives. Start with a spare card, then confirm its reader, name, capacity and disk number.
 3. In **Single Card**, insert a spare SD card. Studio selects the only eligible target and checks whether it can read the first 512 bytes. If you have more than one card, choose the target yourself. Always check the name, capacity, reader and disk number. After **Backup** or **Clone**, you may need to select the target again.
 4. For installation or restore, **Verify without writing** checks the source and available capacity. Review the target under **Prepare card…**. Confirm with the red button or press Esc to cancel.
@@ -123,7 +129,9 @@ Formatting alone does not count towards the number of prepared cards.
 
 ### exFAT verification error 69673
 
-> **If macOS reports `-69673` (Unable to unmount volume for repair), the format is unverified.** The card can appear in Finder even though the file system check stopped. Wait for Studio to stop, close files and apps using the card, then run First Aid on the correct volume in Disk Utility. Keep verification enabled. If the check still fails, set the card aside. Eject it in Finder before disconnecting the reader.
+After a standalone format, if macOS reports a busy volume (−69673), RC1 waits 1.5 seconds. It checks the card, UUID, partition and mount before retrying verification once. It never repeats the format.
+
+> **If macOS again reports `-69673` (Unable to unmount volume for repair), the format is unverified.** The card can appear in Finder even though the file system check stopped. Wait for Studio to stop, close files and apps using the card, then run First Aid on the correct volume in Disk Utility. Keep verification enabled. If the check still fails, set the card aside. Eject it in Finder before disconnecting the reader.
 
 ![Studio reading back zeros on a simulated card with Full Format and Full verification](docs/Format-EN.png)
 
@@ -238,9 +246,7 @@ Keep the original. Verify the source, use a different reader or spare card and r
 
 ## About MiSTer SDCard Studio
 
-Open **MiSTer SDCard Studio → About MiSTer SDCard Studio** to check your version and build. If you have several copies on your Mac, look for **v2.8.0 · Build 36**. The credits read “Developed by Ricardo Saraiva”.
-
-<img src="docs/About.png" width="420" alt="About window showing MiSTer SDCard Studio v2.8.0, build 36, and Ricardo Saraiva">
+Open **MiSTer SDCard Studio → About MiSTer SDCard Studio** to check your version and build. If you have several copies on your Mac, look for **v2.9.0 RC1 · Build 37**. The credits read “Developed by Ricardo Saraiva”.
 
 **Contact** · [sales@ultimatemister.com](mailto:sales@ultimatemister.com) · [WhatsApp](https://wa.me/351924314187) · [UltimateMiSTer.com](https://ultimatemister.com/)
 

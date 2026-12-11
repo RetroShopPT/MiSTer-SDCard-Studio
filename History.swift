@@ -64,7 +64,7 @@ final class HistoryStore: NSObject, ObservableObject {
     override convenience init() {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        self.init(file: folder.appendingPathComponent("MiSTer SDCard Studio Production/production.jsonl"))
+        self.init(file: folder.appendingPathComponent("MiSTer SDCard Studio 2.9 RC1/production.jsonl"))
     }
 
     // Injectable for the standalone checks. Reading a new history does not create any files.

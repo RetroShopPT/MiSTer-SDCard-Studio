@@ -58,6 +58,17 @@ struct ModelChecks {
         model.updateCards([a,b])
         model.chooseDestination(a.id)
         check(model.primary?.state == "idle" && model.readAccess == nil, "A reinserted card needs a fresh probe")
+        var reviewOld = Lane(card:a,batch:"old-review",state:"verified")
+        reviewOld.receipt = "old-engine-receipt"
+        model.lanes[a.id] = reviewOld
+        model.filter = a.id
+        model.updateCards([a,b])
+        check(model.primary?.receipt == reviewOld.receipt, "Keep an uninterrupted review")
+        model.updateCards([b])
+        check(model.lanes[a.id] == nil && model.filter.isEmpty, "Remove a detached card's review and filter")
+        model.updateCards([a,b])
+        model.chooseDestination(a.id)
+        check(model.primary?.state == "idle" && model.primary?.receipt == "", "Same-ID reinsertion does not reuse a source receipt")
         model.filter = a.id
         model.switchMode(.multi)
         check(model.mode == .multi && model.filter.isEmpty, "Reset log filtering on mode change")
@@ -150,6 +161,9 @@ struct ModelChecks {
         var missingReceipt = live
         missingReceipt.completeReadback(nil)
         check(missingReceipt.verification == .off && !missingReceipt.readbackEnabled,"Never count an incomplete receipt")
+        var noReceipt = Lane(card:a,write:true,state:"working")
+        noReceipt.completeReadback(nil)
+        check(noReceipt.verification == .off && !noReceipt.readbackEnabled,"No live events and no final receipt cannot verify a transfer")
         check(live.applyReadback("verify",enabled:true) && live.canAdjustReadback && live.step == 5,"Allow stopping only the post-copy pass")
         check(!live.applyReadback("copy",enabled:false),"No return to copy from verification")
         check(live.applyReadback("closed",enabled:false) && live.readbackStopped && !live.canAdjustReadback,"Interrupted verification is terminal")

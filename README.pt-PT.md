@@ -1,10 +1,10 @@
-# MiSTer SDCard Studio v2.8.0 · Build 36 · Manual
+# MiSTer SDCard Studio v2.9.0 RC1 · Build 37 · Manual
 
 **Production Studio by UltimateMiSTer.com**
 
-[Resumo](README.md) · [Código-fonte da build 36](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0-build.36.zip) · [English manual](Guide-EN.md) · [Tutorial ilustrado](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28036)
+[Resumo](README.md) · [Código-fonte ZIP](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.9.0-rc.1.zip) · [Ensaios da RC1](VALIDACAO.md) · [English manual](Guide-EN.md) · [Tutorial ilustrado](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28036)
 
-> **Pré-lançamento para testes.** Compila o projeto no Xcode. Começa por um cartão de teste sem dados importantes e conserva o original até confirmares que a cópia arranca na DE10-Nano. Os ensaios automáticos usam cartões simulados.
+> **Pré-lançamento de código-fonte para testes.** As imagens e o tutorial ilustram a versão 2.8. Começa por um cartão de teste sem dados importantes e conserva o original até confirmares que a cópia arranca na DE10-Nano. Os ensaios automáticos usam cartões simulados.
 
 Aplicação SwiftUI multilingue para macOS 14 ou posterior, exclusivamente para Apple Silicon (arm64). O modo **Um cartão** apresenta um destino em detalhe. **Vários cartões** organiza até oito operações numa grelha e permite reutilizar leitores enquanto os outros continuam ocupados. **Backup** lê um cartão de cada vez e guarda uma imagem integral para restauro. **Clonar** transfere a instalação MiSTer de um cartão para outro e ajusta a partição de dados ao espaço disponível.
 
@@ -12,15 +12,21 @@ No menu do globo, escolhe **Seguir o macOS**, **Português**, **English**, **Esp
 
 > **A formatação, a instalação, o restauro e a clonagem eliminam as partições e os ficheiros do destino.** Confirma sempre o identificador, o leitor, a capacidade e o nome do cartão. Guarda uma cópia dos dados importantes noutro dispositivo.
 
-Na v2.8, cada sessão começa com **Quick Format** e **Verificação → Completa**. Esta combinação dispensa a escrita de zeros em todo o cartão e confirma por releitura os dados que a app instalou. **Os setores que ficarem por utilizar podem conservar dados recuperáveis.**
+Na v2.9, cada sessão começa com **Quick Format** e **Verificação → Completa**. Esta combinação dispensa a escrita de zeros em todo o cartão e confirma por releitura os dados que a app instalou. **Os setores que ficarem por utilizar podem conservar dados recuperáveis.**
 
 ![Um cartão com Mr. Fusion selecionado, Quick Format e verificação completa antes da gravação](docs/Fusion-Quick-EN.png)
 
 *Exemplo com um cartão simulado. A versão aparece junto ao título, no cabeçalho com o sol e as montanhas. Os dois seletores ficam junto ao registo.*
 
+## Correções da RC1
+
+- Ao detetar a remoção de um cartão, o Studio descarta a verificação anterior. Uma pesquisa atrasada já não apaga um resultado mais recente.
+- Só uma confirmação explícita da releitura acrescenta bytes verificados ao histórico. Se parares a verificação no último bloco de um ficheiro, o Studio continua a comunicar qualquer divergência SHA-256 detetada nesse ficheiro.
+- Antes de confirmar um backup, o Studio volta a verificar os ficheiros de controlo e os metadados da imagem. Se o macOS indicar −69673 depois de uma formatação isolada, o Studio confirma o cartão e o volume antes de repetir a verificação uma vez.
+
 ## Primeiros passos no Mac
 
-1. Descarrega o ZIP do código, descomprime-o e abre o projeto MiSTerSD.xcodeproj no Xcode. Escolhe **MiSTerSD → My Mac** e carrega em **⌘R**. Precisas de macOS 14 ou posterior e de um Mac com Apple Silicon. A aplicação usa o Python 3 das ferramentas do Xcode.
+1. Descomprime o ZIP e abre **Validar-e-Instalar.command** com o Xcode instalado. A instalação fica em `~/Applications/MiSTer SDCard Studio 2.9 RC1.app`, com histórico próprio. O comando preserva as exclusões de volumes da instalação de produção e recusa substituir outra RC1. Precisas de macOS 14 ou posterior e de um Mac com Apple Silicon. A aplicação usa o Python 3 das ferramentas do Xcode.
 2. Desliga os dispositivos de armazenamento de que não precisas. Em **Um cartão**, insere um cartão de teste. Se só houver um destino elegível, a aplicação seleciona-o e tenta ler os primeiros 512 bytes. Se houver vários, escolhe o destino. Confirma sempre o nome, a capacidade, o leitor e o número do disco. Ao sair de **Backup** ou **Clonar**, podes ter de voltar a escolher o destino.
 3. Para instalar ou restaurar, usa **Verificar sem gravar** para confirmar a origem e a capacidade disponível. Revê o destino em **Preparar cartão…**. Confirma no botão vermelho ou carrega em Esc para cancelar.
 
@@ -128,7 +134,9 @@ Uma interrupção pode obrigar a repetir a formatação. A formatação independ
 
 ### Erro 69673 na verificação do exFAT
 
-> **Se o macOS indicar `-69673` (Unable to unmount volume for repair), a formatação ficou por verificar.** O cartão pode aparecer no Finder mesmo depois de a verificação ter falhado. Aguarda que o Studio pare, fecha os ficheiros e as aplicações que estejam a usar o cartão e executa a função de reparação (First Aid) no volume correto no Utilitário de Discos. Mantém a verificação ativa. Se a verificação voltar a falhar, põe o cartão de parte. Ejeta-o no Finder antes de desligar o leitor.
+Na formatação isolada, a RC1 aguarda 1,5 segundos se o volume estiver ocupado (−69673). Confirma o cartão, o UUID, a partição e a montagem antes de repetir a verificação uma única vez. Nunca repete a formatação.
+
+> **Se o macOS voltar a indicar `-69673` (Unable to unmount volume for repair), a formatação ficou por verificar.** O cartão pode aparecer no Finder mesmo depois de a verificação ter falhado. Aguarda que o Studio pare, fecha os ficheiros e as aplicações que estejam a usar o cartão e executa a função de reparação (First Aid) no volume correto no Utilitário de Discos. Mantém a verificação ativa. Se a verificação voltar a falhar, põe o cartão de parte. Ejeta-o no Finder antes de desligar o leitor.
 
 ### Formatação completa
 
@@ -241,22 +249,20 @@ A releitura final estava desligada ou foi omitida ou interrompida. A ejeção, p
 
 ## Histórico e segurança
 
-- **Histórico** apresenta totais diários, tempo médio, erros e exportação CSV por filtro. O detalhe de cada preparação ou clonagem inclui as opções de formatação e verificação. Apenas os dados verificados no destino entram em **Dados verificados**. Se saltares ou interromperes a releitura, a gravação acrescenta zero bytes a esse total. Os registos ficam na conta local em `~/Library/Application Support/MiSTer SDCard Studio Production`. O registo textual fica em `~/Library/Logs/MiSTer SDCard Studio Production`.
+- **Histórico** apresenta totais diários, tempo médio, erros e exportação CSV por filtro. O detalhe de cada preparação ou clonagem inclui as opções de formatação e verificação. Apenas os dados verificados no destino entram em **Dados verificados**. Se saltares ou interromperes a releitura, a gravação acrescenta zero bytes a esse total. Os registos ficam na conta local em `~/Library/Application Support/MiSTer SDCard Studio 2.9 RC1`. O registo textual fica em `~/Library/Logs/MiSTer SDCard Studio 2.9 RC1`.
 - Cada tarefa tem uma identidade de cartão, identificação de operação e canal local próprio. O motor Python corre com a conta do utilizador. A app pede ao macOS direitos de acesso específicos para cada dispositivo e recebe um descritor do utilitário authopen. O teste de acesso e o backup só pedem leitura. A app confirma a identidade do cartão antes e depois da autorização. Um novo cartão não herda a autorização do anterior. O motor exclui discos internos do sistema, dispositivos virtuais, volumes protegidos, leitores não reconhecidos e setores de tamanho incompatível.
 - Podes filtrar o registo por disco. Na barra de menus do macOS, usa **Visualização → Escrita mecânica** para ligar ou desligar a animação. O nome do menu depende do idioma do macOS (**View** em inglês). A animação respeita a redução de movimento. **Copiar** inclui todo o texto disponível mesmo durante a animação.
 - Se o cartão for mudar de mãos, tem em conta que **Quick Format** pode deixar dados recuperáveis e que a escrita de zeros na superfície lógica não garante uma eliminação forense.
 
 ## Acerca do MiSTer SDCard Studio
 
-Abre **MiSTer SDCard Studio → Acerca do MiSTer SDCard Studio** para confirmar a versão e o número da compilação. Se tiveres várias cópias no Mac, procura **v2.8.0 · Build 36**. A linha de créditos diz «Developed by Ricardo Saraiva».
-
-<img src="docs/About.png" width="420" alt="Janela Acerca do MiSTer SDCard Studio v2.8.0, build 36, com o nome de Ricardo Saraiva">
+Abre **MiSTer SDCard Studio → Acerca do MiSTer SDCard Studio** para confirmar a versão e o número da compilação. Se tiveres várias cópias no Mac, procura **v2.9.0 RC1 · Build 37**. A linha de créditos diz «Developed by Ricardo Saraiva».
 
 **Contacto** · [sales@ultimatemister.com](mailto:sales@ultimatemister.com) · [WhatsApp](https://wa.me/351924314187) · [UltimateMiSTer.com](https://ultimatemister.com/)
 
 ## Xcode e testes
 
-Abre `MiSTerSD.xcodeproj`, seleciona **MiSTerSD** e **My Mac**, e compila com ⌘R. O projeto usa o Python 3 disponibilizado pelas ferramentas de desenvolvimento da Apple, sem pacotes Python adicionais. O projeto usa assinatura local por predefinição. Se tiveres uma identidade Apple Development, podes usá-la no Xcode para manter a identidade da tua compilação. O macOS controla as permissões em separado. A app não está notarizada para distribuição pública. A imagem Mr. Fusion, as cópias personalizadas, os jogos e os registos de produção ficam fora do repositório.
+Para a RC1, usa o comando de instalação. A compilação direta no Xcode usa a lista pública de exclusões vazia. O projeto usa o Python 3 disponibilizado pelas ferramentas de desenvolvimento da Apple, sem pacotes Python adicionais. O projeto usa assinatura local por predefinição. Se tiveres uma identidade Apple Development, podes usá-la no Xcode para manter a identidade da tua compilação. O macOS controla as permissões em separado. A app não está notarizada para distribuição pública. A imagem Mr. Fusion, as cópias personalizadas, os jogos e os registos de produção ficam fora do repositório.
 
 Para verificar e compilar na raiz do projeto, executa os comandos seguintes.
 

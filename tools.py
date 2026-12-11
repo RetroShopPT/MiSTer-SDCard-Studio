@@ -319,6 +319,9 @@ def require(condition, message):
 def report(phase, fraction, detail):
     emit('progress', phase=phase, fraction=fraction, detail=detail)
 
+class _VolumeBusy(ValueError):
+    """Only diskutil verifyVolume reported the temporary unmount error."""
+
 def launch(*args):
     # Limit only read-only metadata queries during discovery or manual
     # identification. Never interrupt diskutil eject or a write operation.
@@ -333,6 +336,9 @@ def launch(*args):
         raise RuntimeError('O macOS demorou a identificar os discos. Mantém o cartão ligado e tenta atualizar.') from exc
     if p.returncode:
         msg=(p.stderr or p.stdout).decode('utf-8','replace').strip()[-650:]
+        if args[:2]==(DU,'verifyVolume') and re.search(
+                rb'(?<![0-9])-69673(?![0-9])', (p.stderr or b'')+b'\n'+(p.stdout or b'')):
+            raise _VolumeBusy('exFAT (-69673) · O macOS não conseguiu desmontar o volume para verificação.')
         raise ValueError(f'{Path(args[0]).name} {args[1]} ({p.returncode}) — {msg}')
     return p.stdout
 
@@ -1115,6 +1121,25 @@ def _formatted_volume(card,expected=None,*,allow_mount=True):
     return volume,row['id']
 
 
+def _verify_formatted_volume(card,volume):
+    part=card['disk']+'s1'
+    checkpoint()
+    same(card)
+    try:
+        launch(DU,'verifyVolume',part)
+    except _VolumeBusy:
+        # Finder may briefly hold the newly mounted volume. Never repeat the
+        # erase, force an unmount, repair, or retry any other verification error.
+        report('A verificar o volume exFAT',.96,'Volume ocupado (-69673). A repetir apenas a verificação.')
+        checkpoint()
+        job=getattr(_streaming,'job',None)
+        if job is not None: job.stop.wait(1.5)
+        else: time.sleep(1.5)
+        checkpoint()
+        _formatted_volume(card,volume,allow_mount=False)
+        checkpoint()
+        launch(DU,'verifyVolume',part)
+
 def _format_card(card,cid,session):
     disk=card['disk']
     _prepare_surface(card,cid,session,{'task':'format'})
@@ -1127,9 +1152,7 @@ def _format_card(card,cid,session):
     verify=_current_options()[1]!='off'
     if verify:
         report('A verificar o volume exFAT',.96,'MISTER_SD · exFAT')
-        checkpoint()
-        same(card)
-        launch(DU,'verifyVolume',disk+'s1')
+        _verify_formatted_volume(card,volume)
     else:
         report('A sincronizar',.96,'Sem verificação do destino.')
     checkpoint()
@@ -1162,6 +1185,7 @@ def install_boot(card,cid,image,session,raw=None):
         # Ao fechar a imagem verificada, o macOS pode reconhecer e montar o volume.
         # O eject normal pede ao sistema para o desmontar. Nunca forçar.
         same(card)
+        checkpoint()
         launch(DU,'eject',disk)
         emit('done',phase='Imagem verificada e ejetada' if verify else 'Imagem gravada e cartão ejetado',
              fraction=1,bytes=length,readback=verify,detail=csize(length)+' · '+
@@ -1287,14 +1311,22 @@ def transfer(source,dest,manifest,dirs,total,verify,guard):
             checkpoint()
             if verify and _readback_stopped(): return False
             h=hashlib.sha256()
+            file_start=done
             output=contextlib.nullcontext() if verify else _file_at(dst,rel,write=True)
             with _file_at(dst if verify else src,rel) as f,output as out:
                 for block in iter(lambda:f.read(_ms_chunk),b''):
                     checkpoint()
-                    if verify and _readback_stopped(): return False
                     if out is not None: require(out.write(block)==len(block),'Escrita incompleta — '+rel)
                     h.update(block)
                     done+=len(block)
+                    if verify and _readback_stopped():
+                        # A stop during the final read must not hide a known
+                        # mismatch. Never compare the hash of a partial file.
+                        size=os.fstat(f.fileno()).st_size
+                        require(done-file_start<=size,'SHA-256 divergente — '+rel)
+                        if done-file_start==size:
+                            require(h.hexdigest()==sha,'SHA-256 divergente — '+rel)
+                        return False
                     now=time.monotonic()
                     if now-last>1:
                         progress(ix,now)
@@ -1325,6 +1357,9 @@ def install(card,uuid,root,manifest,dirs,total):
     verify=_readback_enter()
     if verify:
         report('A sincronizar',.78,'A desmontar e voltar a montar para confirmar o conteúdo.')
+        checkpoint()
+        verify=not _readback_stopped()
+    if verify:
         launch(DU,'unmount',disk+'s1')
         same(card)
         launch(DU,'mount',disk+'s1')
@@ -2861,7 +2896,7 @@ def save_backup(path, card, volumes, writer, ticket):
         opened = os.fstat(fd)
         require((opened.st_dev, opened.st_ino) == ticket[-2:], _BACKUP_DIR)
         _backup_names(path, fd)
-        staged, published = [], []
+        staged, published, sums = [], [], {}
 
         def create(name):
             tmp = '.sdstudio-' + secrets.token_hex(16) + '.partial'
@@ -2883,7 +2918,8 @@ def save_backup(path, card, volumes, writer, ticket):
 
         def sidecar(target, digest):
             stream = create(target.name)
-            stream.write((digest + '\n').encode('ascii'))
+            sums[target.name] = (digest + '\n').encode('ascii')
+            stream.write(sums[target.name])
             stream.flush()
             os.fsync(stream.fileno())
 
@@ -2915,8 +2951,16 @@ def save_backup(path, card, volumes, writer, ticket):
                     raise ValueError(_BACKUP_EXISTS) from None
                 published.append((final, stream))
             _backup_absent(fd, path.stem if packed else short.name)
-            require(all(ours(name, stream) for name, stream in published), _BACKUP_CHANGED)
             require(_backup_ticket(path, card, volumes) == ticket, _BACKUP_DIR)
+            # Publicar muda o ctime. Confirma os restantes dados da imagem e
+            # relê as somas pelos descritores originais, mesmo após uma alteração no mesmo inode.
+            for name, stream in published:
+                if stream is image:
+                    require(_mark_tuple(os.fstat(stream.fileno()))[:-1] == mark[:-1], _BACKUP_CHANGED)
+                else:
+                    digest = sums[name]
+                    require(os.pread(stream.fileno(), len(digest) + 1, 0) == digest, _BACKUP_CHANGED)
+            require(all(ours(name, stream) for name, stream in published), _BACKUP_CHANGED)
             return expected
         except BaseException:
             for final, stream in reversed(published):

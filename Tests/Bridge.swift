@@ -362,5 +362,29 @@ final class UserDefaults {
         precondition(model.history.todayDone == 7 && model.history.todayErrors == 1 && model.cached == priorCache)
         print("Eject OK · single and multi · stale replies, double click, refusal, success, history and source")
         print("Auto access OK · read-only · one check per insertion · deferred permission · no automatic writes")
+        model.switchMode(.multi)
+        model.source = URL(fileURLWithPath:"/scan-race")
+        model.toggle(retained)
+        model.verify()
+        precondition(model.busy)
+        model.refresh()
+        precondition(model.scanning)
+        try await wait { !model.busy && !model.scanning }
+        precondition(model.error.isEmpty && model.chosen == [retained])
+        precondition(model.lanes[retained.id]?.receipt == "fake")
+        model.updateCards([])
+        precondition(model.lanes[retained.id] == nil && model.checked.isEmpty)
+        model.updateCards([retained])
+        model.switchMode(.single)
+        model.chooseDestination(retained.id)
+        try await wait { !model.busy && model.readAccess == .pending }
+        precondition(model.primary?.state == "idle" && model.primary?.receipt == "")
+        print("Discovery OK · stale scan and refusal ignored · fresh probe after removal")
+        model.source = URL(fileURLWithPath:"/missing-readback")
+        model.approve(model.selection!)
+        try await wait { !model.busy }
+        precondition(model.primary?.state == "done" && model.primary?.verification == .off)
+        precondition(model.history.todayBytes == beforeEject)
+        print("Completion OK · missing readback receipt cannot add verified bytes")
     }
 }

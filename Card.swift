@@ -136,7 +136,7 @@ struct Lane: Identifiable {
         return true
     }
     mutating func completeReadback(_ verified: Bool?) {
-        guard supportsReadback, verified != nil || !readbackStage.isEmpty else { return }
+        guard supportsReadback else { return }
         // Only an explicit completion receipt can count live verification bytes.
         let passed = verified == true
         if readbackStage == "verify" && !passed { readbackStopped = true }
