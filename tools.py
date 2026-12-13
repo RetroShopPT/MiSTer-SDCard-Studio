@@ -18,6 +18,13 @@ _ms_ignore = {".ds_store", "__macosx", ".spotlight-v100", ".trashes", ".fsevents
 _ms_chunk = 1024 * 1024
 
 
+def _ms_source_checkpoint():
+    # Keep cancellation cooperative even on entries without content.
+    stop = getattr(_streaming, 'source_stop', None)
+    if stop is not None and stop.is_set():
+        raise Cancelled()
+
+
 def _ms_open(p):
     # O_NONBLOCK impede que um FIFO substituído entretanto bloqueie a aplicação.
     fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -83,6 +90,7 @@ def _ms_checksum(source, stream, tick, filenames=None):
 
 
 def _ms_unpack(source, workspace, tick):
+    _ms_source_checkpoint()
     is_zip = source.suffix.lower() == ".zip"
     if not is_zip and not source.name.lower().endswith((".tar.gz", ".tgz")):
         raise ValueError("Escolhe uma pasta da MiSTer, um ZIP ou um TAR.GZ.")
@@ -97,6 +105,7 @@ def _ms_unpack(source, workspace, tick):
             archive = zipfile.ZipFile(stream) if is_zip else tarfile.open(fileobj=stream, mode="r|gz")
             with archive:
                 for index, e in enumerate(archive.infolist() if is_zip else archive):
+                    _ms_source_checkpoint()
                     if index >= 500000:
                         raise ValueError("Demasiadas entradas no arquivo.")
                     if is_zip:
@@ -126,11 +135,13 @@ def _ms_unpack(source, workspace, tick):
                             chunk = incoming.read(min(left, _ms_chunk))
                             if not chunk:
                                 raise ValueError(f"Ficheiro incompleto — {rel}")
-                            out.write(chunk)
+                            if out.write(chunk) != len(chunk):
+                                raise ValueError(f"Escrita incompleta — {rel}")
                             left -= len(chunk)
                             tick("A extrair a cópia", stream.tell() / max(1, size), path.name)
                         if incoming.read(1):
                             raise ValueError(f"Tamanho inesperado — {rel}")
+        _ms_source_checkpoint()
         return dest
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)
@@ -141,6 +152,7 @@ def _ms_scan(base, tick, initial, *, volume=False):
     choices = [base] if volume else [base, base / "content"]
     with os.scandir(base) as items:
         for entry in items:
+            _ms_source_checkpoint()
             if entry.is_symlink():
                 raise ValueError(f"Ligação simbólica na origem — {entry.name}")
             if not volume and entry.is_dir(follow_symlinks=False) and entry.name.casefold() not in _ms_ignore:
@@ -153,24 +165,28 @@ def _ms_scan(base, tick, initial, *, volume=False):
     root = candidates[0]
     files, dirs, seen = {}, [], {}
     initial[""] = _statmark(root)
-    def visit(path):
+    def visit(path, prefix):
+        # Keep the exact scandir spelling and relative prefix. Avoid allocating
+        # and resolving two Path objects for every entry; retain all checks.
+        _ms_source_checkpoint()
         with os.scandir(path) as entries:
             for item in entries:
-                p = Path(item.path)
                 meta = item.stat(follow_symlinks=False)
                 directory = stat.S_ISDIR(meta.st_mode)
                 if not directory and not stat.S_ISREG(meta.st_mode):
-                    raise ValueError(f"Ligação ou ficheiro especial — {p.name}")
-                rel = _ms_entry(p.relative_to(root).as_posix(), directory, seen)
+                    raise ValueError(f"Ligação ou ficheiro especial — {item.name}")
+                rel = _ms_entry(prefix + item.name, directory, seen)
+                if rel is None:
+                    _ms_source_checkpoint()
                 if rel is not None:
                     initial[rel] = _mark_tuple(meta)
                     tick("A analisar a origem", 0, f"{len(files):,} ficheiros".replace(",", " "))
                     if directory:
                         dirs.append(rel)
-                        visit(p)
+                        visit(item.path, rel + "/")
                     else:
                         files[rel] = meta.st_size
-    visit(root)
+    visit(os.fspath(root), "")
     required_files = {k.casefold():v for k,v in files.items()}
     if any(not required_files.get(f.casefold()) for f in _ms_required):
         raise ValueError("Faltam ficheiros de arranque ou estão vazios.")
@@ -188,6 +204,7 @@ def prepare_source(source: Path, workspace: Path, report, initial=None):
     previous, last = None, 0.0
     def tick(phase, fraction, detail):
         nonlocal previous, last
+        _ms_source_checkpoint()
         now = time.monotonic()
         if phase != previous or now - last >= 1:
             report(phase, min(1.0, max(0.0, fraction)), detail)
@@ -201,6 +218,7 @@ def prepare_source(source: Path, workspace: Path, report, initial=None):
         fingerprint.update(os.fsencode(directory) + b"/\0")
     priority = {"MiSTer", "menu.rbf", "linux", "MiSTer.ini"}
     for rel in sorted(files, key=lambda p: (p.split("/", 1)[0] not in priority, p)):
+        _ms_source_checkpoint()
         digest, count = hashlib.sha256(), 0
         with _ms_open(root / rel) as f:
             for chunk in iter(lambda: f.read(_ms_chunk), b""):
@@ -214,6 +232,7 @@ def prepare_source(source: Path, workspace: Path, report, initial=None):
         if rel.casefold() == "linux/uboot.img" and manifest[rel] != _ms_boot_sha:
             raise ValueError("O U-Boot desta cópia difere da versão validada para a DE10-Nano.")
         fingerprint.update(os.fsencode(rel) + b"\0" + digest.digest())
+    _ms_source_checkpoint()
     report("Origem verificada", 1.0, f"{len(files):,} ficheiros".replace(",", " "))
     return root, manifest, dirs, total, fingerprint.hexdigest()
 
@@ -319,6 +338,9 @@ def require(condition, message):
 def report(phase, fraction, detail):
     emit('progress', phase=phase, fraction=fraction, detail=detail)
 
+class _VolumeBusy(ValueError):
+    """Only diskutil verifyVolume reported the temporary unmount error."""
+
 def launch(*args):
     # Limit only read-only metadata queries during discovery or manual
     # identification. Never interrupt diskutil eject or a write operation.
@@ -333,6 +355,9 @@ def launch(*args):
         raise RuntimeError('O macOS demorou a identificar os discos. Mantém o cartão ligado e tenta atualizar.') from exc
     if p.returncode:
         msg=(p.stderr or p.stdout).decode('utf-8','replace').strip()[-650:]
+        if args[:2]==(DU,'verifyVolume') and re.search(
+                rb'(?<![0-9])-69673(?![0-9])', (p.stderr or b'')+b'\n'+(p.stdout or b'')):
+            raise _VolumeBusy('exFAT (-69673) · O macOS não conseguiu desmontar o volume para verificação.')
         raise ValueError(f'{Path(args[0]).name} {args[1]} ({p.returncode}) — {msg}')
     return p.stdout
 
@@ -669,6 +694,7 @@ def _raw_device(card,mode):
 
 # Estas escolhas são capturadas por pedido. Não consultar preferências globais
 # nem aceitar uma alteração pelo canal depois do pedido de autorização.
+_LANGUAGES=('pt','en','es','fr','de','it','ja','hr','nl','fi','el','ko','nb','sv')
 _DEFAULT_OPTIONS=('full','full')
 _OPTION_KEYS={'eraseMode','verification'}
 
@@ -831,7 +857,17 @@ def _batch_prompt(items,purpose='mister',options=_DEFAULT_OPTIONS):
             'pt':'Criar backup em modo só de leitura. O cartão será desmontado e lido na íntegra.',
             'en':'Create a read-only backup. The card will be unmounted and read in full.',
             'es':'Crear una copia de seguridad de solo lectura. Se desmontará y leerá toda la tarjeta.',
-            'fr':'Créer une sauvegarde en lecture seule. La carte sera démontée et lue en entier.'}
+            'fr':'Créer une sauvegarde en lecture seule. La carte sera démontée et lue en entier.',
+            'de':'Schreibgeschütztes Backup erstellen. Die Karte wird ausgehängt und vollständig gelesen.',
+            'it':'Crea un backup in sola lettura. La scheda verrà smontata e letta per intero.',
+            'ja':'読み取り専用でバックアップを作成します。カードのマウントを解除し、全領域を読み取ります。',
+            'hr':'Izradi sigurnosnu kopiju samo čitanjem. Kartica će se odmontirati i pročitati u cijelosti.',
+            'nl':'Maak een reservekopie met alleen leestoegang. De kaart wordt ontkoppeld en volledig gelezen.',
+            'fi':'Luo varmuuskopio vain luku -tilassa. Kortin liitos poistetaan ja kortti luetaan kokonaan.',
+            'el':'Δημιουργία αντιγράφου με πρόσβαση μόνο για ανάγνωση. Η κάρτα θα αποπροσαρτηθεί και θα διαβαστεί ολόκληρη.',
+            'ko':'읽기 전용으로 백업합니다. 카드의 마운트를 해제하고 전체 내용을 읽습니다.',
+            'nb':'Opprett en sikkerhetskopi med kun lesetilgang. Kortet deaktiveres og leses i sin helhet.',
+            'sv':'Skapa en säkerhetskopia med enbart läsåtkomst. Kortet avmonteras och läses i sin helhet.'}
         prompt='MiSTer SDCard Studio · '+targets+'\n'+notices.get(language,notices['en'])
     if purpose=='format':
         require(len(items)==1 and not items[0][0].get('readOnly'),'Pedido de autorização inválido.')
@@ -841,7 +877,17 @@ def _batch_prompt(items,purpose='mister',options=_DEFAULT_OPTIONS):
             'pt':'Testar o acesso ao primeiro setor. Apenas leitura, sem desmontar nem gravar.',
             'en':'Test access to the first sector. Read only, without unmounting or writing.',
             'es':'Comprobar el acceso al primer sector. Solo lectura, sin desmontar ni escribir.',
-            'fr':'Tester l’accès au premier secteur. Lecture seule, sans démontage ni écriture.'}
+            'fr':'Tester l’accès au premier secteur. Lecture seule, sans démontage ni écriture.',
+            'de':'Zugriff auf den ersten Sektor testen. Nur lesen, ohne Aushängen oder Schreiben.',
+            'it':'Verifica l’accesso al primo settore. Solo lettura, senza smontare la scheda né scriverci.',
+            'ja':'最初のセクタへの読み取りアクセスをテストします。マウント解除や書き込みは行いません。',
+            'hr':'Provjeri pristup prvom sektoru. Samo čitanje, bez odmontiranja ili pisanja.',
+            'nl':'Test de toegang tot de eerste sector. Alleen lezen, zonder te ontkoppelen of te schrijven.',
+            'fi':'Testaa ensimmäisen sektorin lukuoikeus. Korttia ei irroteta eikä sille kirjoiteta.',
+            'el':'Έλεγχος πρόσβασης στον πρώτο τομέα. Μόνο ανάγνωση, χωρίς αποπροσάρτηση ή εγγραφή.',
+            'ko':'첫 번째 섹터의 읽기 권한을 확인합니다. 마운트를 해제하거나 데이터를 쓰지 않습니다.',
+            'nb':'Test tilgang til første sektor. Bare lesing, uten deaktivering eller skriving.',
+            'sv':'Testa åtkomst till första sektorn. Endast läsning, utan avmontering eller skrivning.'}
         prompt='MiSTer SDCard Studio · '+targets+'\n'+notices.get(language,notices['en'])
     if purpose not in ('access','backup'):
         erase,verification=options
@@ -857,7 +903,37 @@ def _batch_prompt(items,purpose='mister',options=_DEFAULT_OPTIONS):
                   'Grabar imagen de disco.', 'Instalar MiSTer.', 'Verificar ceros y destino.', 'Verificar destino.', 'Sin verificación del destino.'),
             'fr':('Formatage rapide. Les données seront effacées, mais des données peuvent subsister dans les secteurs libres.',
                   'Formatage complet. Toutes les données seront effacées.', 'Effacer la carte et créer uniquement MISTER_SD (exFAT).',
-                  'Écrire l’image disque.', 'Installer MiSTer.', 'Vérifier les zéros et la destination.', 'Vérifier la destination.', 'Sans vérification de la destination.')}
+                  'Écrire l’image disque.', 'Installer MiSTer.', 'Vérifier les zéros et la destination.', 'Vérifier la destination.', 'Sans vérification de la destination.'),
+            'de':('Quick Format. Daten werden gelöscht, können aber in freien Sektoren verbleiben.',
+                  'Vollständige Formatierung. Alle Daten werden gelöscht.', 'Karte löschen und nur MISTER_SD (exFAT) erstellen.',
+                  'Festplattenimage schreiben.', 'MiSTer installieren.', 'Nullen und Ziel prüfen.', 'Ziel prüfen.', 'Keine Zielprüfung.'),
+            'it':('Quick Format. I dati verranno cancellati, ma ne potrebbero restare nei settori liberi.',
+                  'Formattazione completa. Tutti i dati verranno cancellati.', 'Cancella la scheda e crea solo MISTER_SD (exFAT).',
+                  'Scrivi immagine disco.', 'Installa MiSTer.', 'Verifica gli zeri e la destinazione.', 'Verifica la destinazione.', 'Nessuna verifica della destinazione.'),
+            'ja':('Quick Format。データは消去されますが、未使用セクタに残る場合があります。',
+                  '完全フォーマット。すべてのデータを消去します。', 'カードを消去し、MISTER_SD（exFAT）のみを作成します。',
+                  'ディスクイメージを書き込みます。', 'MiSTerをインストールします。', 'ゼロと書き込み先を検証します。', '書き込み先を検証します。', '書き込み先を検証しません。'),
+            'hr':('Quick Format. Podaci će se izbrisati, ali mogu ostati u slobodnim sektorima.',
+                  'Potpuno formatiranje. Svi će se podaci izbrisati.', 'Izbriši karticu i izradi samo MISTER_SD (exFAT).',
+                  'Zapiši sliku diska.', 'Instaliraj MiSTer.', 'Provjeri nule i odredište.', 'Provjeri odredište.', 'Bez provjere odredišta.'),
+            'nl':('Quick Format. Gegevens worden gewist, maar kunnen in vrije sectoren achterblijven.',
+                  'Volledig formatteren. Alle gegevens worden gewist.', 'Wis de kaart en maak alleen MISTER_SD (exFAT) aan.',
+                  'Schrijf schijfkopie.', 'Installeer MiSTer.', 'Controleer nullen en doel.', 'Controleer doel.', 'Geen doelcontrole.'),
+            'fi':('Quick Format. Tiedot poistetaan, mutta vapaisiin sektoreihin voi jäädä tietoja.',
+                  'Täysi alustus. Kaikki tiedot poistetaan.', 'Tyhjennä kortti ja luo vain MISTER_SD (exFAT).',
+                  'Kirjoita levytiedosto.', 'Asenna MiSTer.', 'Tarkista nollat ja kohde.', 'Tarkista kohde.', 'Kohdetta ei tarkisteta.'),
+            'el':('Quick Format. Τα δεδομένα θα διαγραφούν, αλλά ίσως παραμείνουν σε ελεύθερους τομείς.',
+                  'Πλήρης διαμόρφωση. Όλα τα δεδομένα θα διαγραφούν.', 'Διαγραφή κάρτας και δημιουργία μόνο του MISTER_SD (exFAT).',
+                  'Εγγραφή ειδώλου δίσκου.', 'Εγκατάσταση MiSTer.', 'Έλεγχος μηδενικών και προορισμού.', 'Έλεγχος προορισμού.', 'Χωρίς έλεγχο προορισμού.'),
+            'ko':('Quick Format. 데이터가 지워지지만 사용하지 않는 섹터에 일부 남을 수 있습니다.',
+                  '전체 포맷. 모든 데이터가 지워집니다.', '카드를 지우고 MISTER_SD(exFAT)만 생성합니다.',
+                  '디스크 이미지를 씁니다.', 'MiSTer를 설치합니다.', '0과 대상을 검증합니다.', '대상을 검증합니다.', '대상을 검증하지 않습니다.'),
+            'nb':('Quick Format. Data slettes, men kan bli igjen i ledige sektorer.',
+                  'Full formatering. Alle data slettes.', 'Slett kortet og opprett kun MISTER_SD (exFAT).',
+                  'Skriv diskfil.', 'Installer MiSTer.', 'Verifiser nuller og mål.', 'Verifiser mål.', 'Ingen verifisering av målet.'),
+            'sv':('Quick Format. Data raderas men kan finnas kvar i lediga sektorer.',
+                  'Fullständig formatering. Alla data raderas.', 'Radera kortet och skapa bara MISTER_SD (exFAT).',
+                  'Skriv skivavbild.', 'Installera MiSTer.', 'Verifiera nollor och mål.', 'Verifiera målet.', 'Ingen verifiering av målet.')}
         words=warnings.get(language,warnings['en'])
         intent=words[{'format':2,'image':3,'mister':4}[purpose]]
         check=words[7 if verification=='off' else 5 if options==_DEFAULT_OPTIONS else 6]
@@ -1016,7 +1092,7 @@ def _prepare_surface(card,cid,session,command,boot=None):
     report('A confirmar o acesso',.11,'A testar o leitor antes da formatação rápida.' if quick else
            'A testar o leitor antes da formatação completa.')
     checkpoint()
-    launch(DU,'unmountDisk',disk)
+    _v3_unmount_original(card,cid,initial=True)
     try:
         _ensure_dismounted(card)
         _send(peer,**_probe_command(options))
@@ -1057,12 +1133,9 @@ def _before_partition(card,cid):
     if _current_options()[0]=='quick':
         # A tabela original continua intacta até ao partitionDisk. O macOS
         # pode voltar a montá-la ao libertar o descritor usado no teste.
-        same(card)
-        if _mounted(card['disk']):
-            require(select(card['disk'],cid)[0]==card,'O dispositivo mudou.')
-            checkpoint()
-            launch(DU,'unmountDisk',card['disk'])
-    _ensure_dismounted(card)
+        _v3_unmount_original(card,cid)
+    else:
+        _ensure_dismounted(card)
     checkpoint()
     if getattr(_streaming,'job',None): _streaming.job.touched=True
 
@@ -1115,6 +1188,25 @@ def _formatted_volume(card,expected=None,*,allow_mount=True):
     return volume,row['id']
 
 
+def _verify_formatted_volume(card,volume):
+    part=card['disk']+'s1'
+    checkpoint()
+    same(card)
+    try:
+        launch(DU,'verifyVolume',part)
+    except _VolumeBusy:
+        # Finder may briefly hold the newly mounted volume. Never repeat the
+        # erase, force an unmount, repair, or retry any other verification error.
+        report('A verificar o volume exFAT',.96,'Volume ocupado (-69673). A repetir apenas a verificação.')
+        checkpoint()
+        job=getattr(_streaming,'job',None)
+        if job is not None: job.stop.wait(1.5)
+        else: time.sleep(1.5)
+        checkpoint()
+        _formatted_volume(card,volume,allow_mount=False)
+        checkpoint()
+        launch(DU,'verifyVolume',part)
+
 def _format_card(card,cid,session):
     disk=card['disk']
     _prepare_surface(card,cid,session,{'task':'format'})
@@ -1127,9 +1219,7 @@ def _format_card(card,cid,session):
     verify=_current_options()[1]!='off'
     if verify:
         report('A verificar o volume exFAT',.96,'MISTER_SD · exFAT')
-        checkpoint()
-        same(card)
-        launch(DU,'verifyVolume',disk+'s1')
+        _verify_formatted_volume(card,volume)
     else:
         report('A sincronizar',.96,'Sem verificação do destino.')
     checkpoint()
@@ -1162,6 +1252,7 @@ def install_boot(card,cid,image,session,raw=None):
         # Ao fechar a imagem verificada, o macOS pode reconhecer e montar o volume.
         # O eject normal pede ao sistema para o desmontar. Nunca forçar.
         same(card)
+        checkpoint()
         launch(DU,'eject',disk)
         emit('done',phase='Imagem verificada e ejetada' if verify else 'Imagem gravada e cartão ejetado',
              fraction=1,bytes=length,readback=verify,detail=csize(length)+' · '+
@@ -1250,7 +1341,64 @@ def _file_at(root,rel,write=False):
         yield stream
 
 
+# Per-build hashes are populated in a temporary build tree, after compiling and
+# signing the library. They are themselves covered by the existing EngineSeal.
+_NATIVE_ADAPTER_SHA = ""
+_NATIVE_LIBRARY_SHA = ""
+_native_backend = None
+_native_problem = ""
+
+
+def _verified_native_bytes(path, expected, limit):
+    require(re.fullmatch('[0-9a-f]{64}',expected or '') is not None,'Native seal missing')
+    with _ms_open(path) as stream:
+        data=stream.read(limit+1)
+    require(len(data)<=limit and hashlib.sha256(data).hexdigest()==expected,'Native seal mismatch')
+    return data
+
+
+def _load_native(root, adapter_sha, library_sha):
+    import platform, types
+    require(sys.platform=='darwin' and platform.machine()=='arm64','Native ARM64 unavailable')
+    adapter_bytes=_verified_native_bytes(root/'native_transfer.py',adapter_sha,256*1024)
+    library_bytes=_verified_native_bytes(root/'StudioNativeTransfer.dylib',library_sha,8*1024*1024)
+    private=tempfile.TemporaryDirectory(prefix='mister-native-')
+    try:
+        # Load the exact verified bytes from a private directory, not the original path.
+        binary=Path(private.name)/'StudioNativeTransfer.dylib'
+        with binary.open('xb') as f: f.write(library_bytes)
+        os.chmod(binary,0o500)
+        adapter=types.ModuleType('studio_native_core')
+        exec(compile(adapter_bytes,'studio_native_core','exec'),adapter.__dict__)
+        fn=adapter.load_library(binary)
+        return adapter,fn,private
+    except BaseException:
+        private.cleanup()
+        raise
+
+
+def _setup_native():
+    global _native_backend,_native_problem
+    if not (_NATIVE_ADAPTER_SHA and _NATIVE_LIBRARY_SHA): return False
+    try:
+        _native_backend=_load_native(Path(__file__).resolve().parent/'NativeRuntime',_NATIVE_ADAPTER_SHA,_NATIVE_LIBRARY_SHA)
+        return True
+    except Exception as exc:
+        _native_backend=None
+        _native_problem=type(exc).__name__
+        return False
+
+
+def _native_eligible(manifest,total):
+    return len(manifest)>=2000 and 0<=total<=len(manifest)*(512*1024)
+
+
 def transfer(source,dest,manifest,dirs,total,verify,guard):
+    if _native_backend is not None and _native_eligible(manifest,total):
+        module,fn,_keepalive=_native_backend
+        # Never retry in Python after starting a native copy. Errors propagate
+        # to the same guarded caller, cleanup and completion path as before.
+        return module.transfer(sys.modules[__name__],fn,source,dest,manifest,dirs,total,verify,guard)
     start=last=time.monotonic()
     done=0
     stage='A verificar o cartão' if verify else 'A copiar a MiSTer'
@@ -1287,14 +1435,22 @@ def transfer(source,dest,manifest,dirs,total,verify,guard):
             checkpoint()
             if verify and _readback_stopped(): return False
             h=hashlib.sha256()
+            file_start=done
             output=contextlib.nullcontext() if verify else _file_at(dst,rel,write=True)
             with _file_at(dst if verify else src,rel) as f,output as out:
                 for block in iter(lambda:f.read(_ms_chunk),b''):
                     checkpoint()
-                    if verify and _readback_stopped(): return False
                     if out is not None: require(out.write(block)==len(block),'Escrita incompleta — '+rel)
                     h.update(block)
                     done+=len(block)
+                    if verify and _readback_stopped():
+                        # A stop during the final read must not hide a known
+                        # mismatch. Never compare the hash of a partial file.
+                        size=os.fstat(f.fileno()).st_size
+                        require(done-file_start<=size,'SHA-256 divergente — '+rel)
+                        if done-file_start==size:
+                            require(h.hexdigest()==sha,'SHA-256 divergente — '+rel)
+                        return False
                     now=time.monotonic()
                     if now-last>1:
                         progress(ix,now)
@@ -1325,6 +1481,9 @@ def install(card,uuid,root,manifest,dirs,total):
     verify=_readback_enter()
     if verify:
         report('A sincronizar',.78,'A desmontar e voltar a montar para confirmar o conteúdo.')
+        checkpoint()
+        verify=not _readback_stopped()
+    if verify:
         launch(DU,'unmount',disk+'s1')
         same(card)
         launch(DU,'mount',disk+'s1')
@@ -1341,6 +1500,7 @@ def install(card,uuid,root,manifest,dirs,total):
     report('Limpeza concluída',.99,number(removed)+' ficheiros de metadados removidos.')
     if removed: launch('/bin/sync')
     checkpoint()
+    if v3_hold_prepared(card,uuid,_readback_job(),verify,total,len(manifest),removed,guard): return
     report('A ejetar o cartão',.995,'Todos os ficheiros passaram na verificação SHA-256.'
            if verify else 'Sem verificação do destino.')
     guard()
@@ -1472,13 +1632,19 @@ class Origin:
                 raise
 
     def get(self,source,meter):
+        _ms_source_checkpoint()
         with self.lock:
+            _ms_source_checkpoint()
             before=_stamp(source)
             if self.source is not None:
                 require(self.source==source and before==self.original,'A origem mudou. Liberta a cópia e volta a verificar.')
                 root,manifest,dirs,total,fp=self.snapshot
+                root_path=os.fspath(root)
                 for rel,mark in self.marks.items():
-                    require(_statmark(root/rel)==mark,'A origem mudou. Liberta a cópia e volta a verificar.')
+                    _ms_source_checkpoint()
+                    path=os.path.join(root_path,rel) if rel else root_path
+                    require(_statmark(path)==mark,'A origem mudou. Liberta a cópia e volta a verificar.')
+                _ms_source_checkpoint()
                 meter("Origem em memória",1,number(len(manifest))+" ficheiros · "+csize(total))
                 return self.snapshot
             tmp=tempfile.TemporaryDirectory(prefix='mister-producao-')
@@ -1486,11 +1652,17 @@ class Origin:
                 initial={}
                 result=prepare_source(source,Path(tmp.name),meter,initial)
                 root,manifest,dirs,total,fp=result
-                marks={p:_statmark(root/p) for p in [""]+list(dirs)+list(manifest)}
+                root_path=os.fspath(root)
+                marks={"":_statmark(root_path)}
+                for paths in (dirs, manifest):
+                    for p in paths:
+                        _ms_source_checkpoint()
+                        marks[p]=_statmark(os.path.join(root_path,p))
                 require(marks==initial and _stamp(source)==before,'A origem mudou durante a análise.')
                 require(all(stat.S_ISREG(marks[k][2]) for k in manifest)
                         and all(stat.S_ISDIR(marks[k][2]) for k in list(dirs)+[""]),
                         'O conteúdo de origem mudou.')
+                _ms_source_checkpoint()
                 self.original=before
                 self.marks=marks
                 self.snapshot=result
@@ -1545,6 +1717,7 @@ class Unit:
         self.disk=payload['disk']
         self.cid=payload['cid']
         self.proof=payload.get('receipt','')
+        self.hold_for_update=payload.get('holdForUpdate',False)
         self.stop=threading.Event()
         self.finished=False
         self.touched=False
@@ -1605,6 +1778,74 @@ class Studio:
         self.raw=False
         self.variant='mister'
         self.clone_ticket=None
+        self.source_job=None
+
+    def start_source(self,p):
+        require(set(p) <= {'op','job','source','format','language'},'Pedido inválido.')
+        key=p.get('job')
+        require(isinstance(key,str) and re.fullmatch(r'[A-Za-z0-9-]{1,64}',key),'Pedido inválido.')
+        require(isinstance(p.get('source'),str),'Origem inválida.')
+        src=Path(p['source'])
+        require(src.is_absolute() and src!=Path('/') and not src.is_symlink(),'Origem inválida.')
+        kind=p.get('format','mister')
+        language=p.get('language','pt')
+        require(kind in ('mister','image','fusion') and language in _LANGUAGES,'Pedido inválido.')
+        with self.lock:
+            require(not self.running and self.source_job is None and not self.scanning,'Há cartões em preparação.')
+            if self.source!=src or self.variant!=kind:
+                self.origin.clear()
+            self.source=src
+            self.variant=kind
+            self.raw=kind!='mister'
+            self.clone_ticket=None
+            stop=threading.Event()
+            self.source_job=(key,stop)
+        def work():
+            _streaming.language=language
+            _streaming.source_stop=stop
+            # No Unit, disk identifier, lock, authorization or history receipt.
+            def check():
+                if stop.is_set(): raise Cancelled()
+            def meter(phase,frac,detail):
+                check()
+                base,span={'A validar o arquivo':(0,.15),'A extrair a cópia':(.15,.35),
+                           'A analisar a origem':(.50,0),'A verificar os ficheiros':(.50,.49),
+                           'Origem verificada':(.99,0),'Origem em memória':(.99,0)}.get(phase,(0,.99))
+                if kind!='mister' or src.is_dir(): base,span=(0,.99)
+                emit('sourceProgress',job=key,phase=phase,fraction=min(.99,max(0,base+span*frac)),detail=detail)
+            outcome='sourceError'; phase='Operação interrompida'; detail=''
+            try:
+                meter('A verificar a origem',0,src.name)
+                if kind!='mister':
+                    if kind=='fusion':
+                        meter('A conferir o Mr. Fusion',.012,'A validar a versão 2.10 do instalador.')
+                        check_fusion_archive(src)
+                    root,total,fp=self.origin.disk_image(src,meter)
+                    if kind=='fusion': check_fusion_image(root,total,fp)
+                    phase='Imagem verificada'; detail=csize(total)+' · SHA-256 '+fp
+                else:
+                    root,manifest,dirs,total,fp=self.origin.get(src,meter)
+                    phase='Origem verificada'; detail=number(len(manifest))+' ficheiros · '+csize(total)
+                check()
+                outcome='sourceVerified'
+            except Exception as exc:
+                if stop.is_set() or isinstance(exc,Cancelled):
+                    outcome='sourceCancelled'; phase='Operação cancelada'; detail=''
+                else:
+                    phase='Operação interrompida'; detail=_interrupt_text(exc)
+                self.origin.clear()
+            finally:
+                _streaming.source_stop=None
+                with self.lock:
+                    if outcome=='sourceVerified' and stop.is_set():
+                        self.origin.clear()
+                        outcome='sourceCancelled'; phase='Operação cancelada'; detail=''
+                    if self.source_job==(key,stop): self.source_job=None
+                    emit(outcome,job=key,phase=phase,detail=detail,**({'fraction':1} if outcome=='sourceVerified' else {}))
+        try: self.pool.submit(work)
+        except BaseException:
+            with self.lock: self.source_job=None
+            raise
 
     def scan(self,backup=False,clone=False):
         with self.lock:
@@ -1651,7 +1892,7 @@ class Studio:
         options=_write_options(p)
         units=[Unit(key,row,options) for row in items]
         language=p.get('language','pt')
-        require(language in ('pt','en','es','fr'),'Idioma inválido.')
+        require(language in _LANGUAGES,'Idioma inválido.')
         kind=p.get('format','mister')
         require(kind in ('mister','image','fusion'),'Tipo de origem desconhecido.')
         raw=kind!='mister'
@@ -1682,7 +1923,7 @@ class Studio:
             required.update(_OPTION_KEYS.intersection(p))
         options=_write_options(p)
         require(set(p) == required and isinstance(p['job'],str)
-                and re.fullmatch(r'[A-Za-z0-9-]{1,64}',p['job']) and p['language'] in ('pt','en','es','fr')
+                and re.fullmatch(r'[A-Za-z0-9-]{1,64}',p['job']) and p['language'] in _LANGUAGES
                 and isinstance(p['items'],list) and len(p['items']) == 1,'Pedido inválido.')
         source, target = p['reader'], p['items'][0]
         for row in (source,target):
@@ -1807,7 +2048,7 @@ class Studio:
         require(set(p)-{'protectSource'}-_OPTION_KEYS=={'op','job','items','language','approved'} and p['op']=='fullFormat'
                 and p['approved']=='APAGAR' and isinstance(p['job'],str)
                 and re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',p['job'])
-                and p['language'] in ('pt','en','es','fr')
+                and p['language'] in _LANGUAGES
                 and isinstance(p['items'],list) and len(p['items'])==1,'A operação não foi confirmada.')
         row=p['items'][0]
         require(isinstance(row,dict) and set(row)=={'cid','disk'} and isinstance(row['disk'],str)
@@ -1856,7 +2097,7 @@ class Studio:
         require(set(p)=={'op','job','cid','disk','language'} and p['op']=='eject'
                 and isinstance(p['job'],str)
                 and re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',p['job'])
-                and p['language'] in ('pt','en','es','fr'),'Pedido inválido.')
+                and p['language'] in _LANGUAGES,'Pedido inválido.')
         key,cid,disk=p['job'],p['cid'],p['disk']
         require(isinstance(cid,str) and re.fullmatch('[0-9a-f]{64}',cid)
                 and isinstance(disk,str) and re.fullmatch('disk[1-9][0-9]*',disk),'Identificação inválida.')
@@ -1886,7 +2127,7 @@ class Studio:
     def start_access(self,p):
         require(set(p)=={'op','job','items','language'} and p['op'] in ('testAccess','probeAccess')
                 and isinstance(p['job'],str) and re.fullmatch(r'[A-Za-z0-9-]{1,64}',p['job'])
-                and p['language'] in ('pt','en','es','fr')
+                and p['language'] in _LANGUAGES
                 and isinstance(p['items'],list) and len(p['items'])==1,'Pedido inválido.')
         row=p['items'][0]
         require(isinstance(row,dict) and set(row)=={'cid','disk'} and isinstance(row['disk'],str)
@@ -1946,7 +2187,7 @@ class Studio:
     def start_backup(self,p):
         # Este pedido nunca passa pela preparação, mesmo se receber campos de uma instalação.
         require(set(p)=={'op','job','items','target','language'} and isinstance(p['job'],str)
-                and re.fullmatch(r'[A-Za-z0-9-]{1,64}',p['job']) and p['language'] in ('pt','en','es','fr')
+                and re.fullmatch(r'[A-Za-z0-9-]{1,64}',p['job']) and p['language'] in _LANGUAGES
                 and isinstance(p['items'],list) and len(p['items'])==1 and isinstance(p['target'],str)
                 and '\x00' not in p['target'] and Path(p['target']).is_absolute(),'Pedido inválido.')
         row=p['items'][0]
@@ -2130,6 +2371,14 @@ class Studio:
 
     def handle(self,p):
         op=p.get('op')
+        if op=='cancelSource':
+            require(set(p)=={'op','job'},'Pedido inválido.')
+            with self.lock:
+                if self.source_job and self.source_job[0]==p['job']: self.source_job[1].set()
+            return
+        with self.lock:
+            require(self.source_job is None,'A origem está a ser verificada.')
+        if op=='validateSource': return self.start_source(p)
         if op=='setReadback': return self.set_readback(p)
         require(op in ('write','clone','fullFormat') or not _OPTION_KEYS.intersection(p),'Opções de gravação inválidas.')
         if op=='list': self.scan()
@@ -2153,12 +2402,159 @@ class Studio:
 
     def close(self):
         with self.lock:
+            if self.source_job: self.source_job[1].set()
             for u in self.running.values(): u.stop.set()
         self.pool.shutdown(wait=True)
         self.origin.clear()
 
+# V3 staging extension. Keep the V2 authorization/physical job handlers intact.
+# The displayed identities must match the role-specific V2 selection guards.
+def preview_card_rows(exclude=(),*,reading=False):
+    rows=plistlib.loads(launch(DU,'list','-plist','physical'))['AllDisksAndPartitions']
+    result=[]
+    for record in rows:
+        disk=record.get('DeviceIdentifier','')
+        if disk in exclude:
+            continue
+        try:
+            card,row,volumes=snapshot(disk,reading=reading)
+        except (OSError,ValueError,KeyError):
+            continue
+        row=dict(row,previewInstallation='unknown')
+        try:
+            # The prepared-installation probe is read-only. Never substitute
+            # its role-specific ID for the preparation/formatting target ID.
+            if reading:
+                source,source_row,source_volumes=card,row,volumes
+            else:
+                source,source_row,source_volumes=snapshot(disk,reading=True)
+                require(dict(source,readOnly=False)==dict(card,readOnly=False),
+                        'O cartão ou o leitor mudou.')
+            checked,root=_clone_mount(source,source_row,source_volumes)
+            clone_source_guard(checked,root)
+            row['previewInstallation']='prepared'
+        except FileNotFoundError:
+            row['previewInstallation']='notPrepared'
+        except (OSError,ValueError,KeyError):
+            pass
+        try:
+            fresh,live,_=snapshot(disk,reading=reading)
+            if fresh!=card or live['id']!=row['id']: continue
+        except (OSError,ValueError,KeyError):
+            continue
+        result.append(row)
+    return result
+
+class LegacyCompatibleStudio(Studio):
+    def start(self,p):
+        items=p.get("items")
+        if isinstance(items,list) and any(isinstance(i,dict) and "holdForUpdate" in i for i in items):
+            require(p.get("op")=="write" and p.get("format")=="mister" and len(items)==1 and
+                    items[0].get("holdForUpdate") is True,"Pedido de atualização pós-preparação inválido.")
+        return super().start(p)
+
+    def scan(self,backup=False,clone=False):
+        if clone:
+            return super().scan(clone=True)
+        with self.lock:
+            if self.scanning: return
+            self.scanning=True
+            exclude=list(self.running)
+        def work():
+            _streaming.discovering=True
+            kind='backupCards' if backup else 'cards'
+            try:
+                cards=preview_card_rows(exclude,reading=backup)
+                with self.lock:
+                    self.scanning=False
+                    emit(kind,cards=[c for c in cards if c['disk'] not in self.running])
+            except Exception as exc:
+                with self.lock:
+                    self.scanning=False
+                    emit('backupScanError' if backup else 'scanError',
+                         detail=_interrupt_text(exc))
+            finally:
+                _streaming.discovering=False
+        self.pool.submit(work)
+
+    # Inherit Studio.handle, including original confirmation packets, source
+    # validation, writable/readonly roles, locks and the privileged helper.
+    # Update All never enters this service's physical preparation handlers.
+
+
+"""Bounded recovery only while the original partition layout is intact.
+
+Inserted into the V3 staged engine. Never relax the raw-device guard,
+force-unmount, terminate a system process, or retry a destructive command.
+"""
+_V3_MOUNTED_MESSAGE='O volume continua em uso. Fecha as janelas que estiverem a usá-lo.'
+
+def _v3_unmount_busy(exc):
+    text=str(exc).casefold()
+    return (text.startswith('diskutil unmountdisk (') and
+            any(fragment in text for fragment in ('could not be unmounted',
+                'failed to unmount','resource busy','was dissented','dissenter')))
+
+def _v3_unmount_original(card,cid,*,initial=False):
+    disk=card['disk']
+    for attempt in range(3):
+        checkpoint()
+        same(card)
+        # Only reselect the original layout while a volume is mounted:
+        # diskutil may omit its labels/UUID after a successful unmount.
+        # The first preflight already validated select(disk,cid).
+        initial_call=initial and attempt==0
+        mounted=initial_call or _mounted(disk)
+        if mounted and not initial_call:
+            require(select(disk,cid)[0]==card,'O dispositivo mudou.')
+        try:
+            if mounted:
+                launch(DU,'unmountDisk',disk)
+        except ValueError as exc:
+            if not _v3_unmount_busy(exc) or attempt==2:
+                raise
+        else:
+            try:
+                _ensure_dismounted(card)
+                checkpoint()
+                return
+            except ValueError as exc:
+                # A reinserted/replaced card or any other error is terminal.
+                if str(exc)!=_V3_MOUNTED_MESSAGE or attempt==2:
+                    raise
+        checkpoint()
+        time.sleep((0.35,0.8)[attempt])
+    raise ValueError(_V3_MOUNTED_MESSAGE)
+
+
+"""V3-only optional post-preparation handoff.
+
+The old destination ID is invalid after partition creation. Emit the new
+identity only after the prepared mount and same reader have been checked.
+The UI must rediscover that exact ID before presenting the choice.
+"""
+def v3_hold_prepared(card,uuid,unit,verify,total,file_count,removed,guard):
+    if not getattr(unit,"hold_for_update",False):
+        return False
+    checkpoint()
+    guard()
+    current,row,volumes=snapshot(card["disk"])
+    require(current==card,"O cartão ou o leitor mudou.")
+    require(any(v.get("DeviceIdentifier")==card["disk"]+"s1" and v.get("VolumeUUID")==uuid
+                for v in volumes),"A nova partição mudou.")
+    path=mount_data(card,uuid)
+    guard()
+    checkpoint()
+    require(row.get("id"),"Não foi possível confirmar o cartão preparado.")
+    summary=" ficheiros verificados · " if verify else " ficheiros copiados · Sem verificação do destino. · "
+    emit("done",phase="Cartão preparado e montado",fraction=1,bytes=total,readback=verify,
+         mountedID=row["id"],detail=number(file_count)+summary+csize(total)+
+         " · "+number(removed)+" metadados removidos. Mantém o cartão ligado para Update All ou Ejetar.")
+    return True
+
+
 def studio_session():
-    service=Studio()
+    service=LegacyCompatibleStudio()
     try:
         for line in sys.stdin:
             p={}
@@ -2861,7 +3257,7 @@ def save_backup(path, card, volumes, writer, ticket):
         opened = os.fstat(fd)
         require((opened.st_dev, opened.st_ino) == ticket[-2:], _BACKUP_DIR)
         _backup_names(path, fd)
-        staged, published = [], []
+        staged, published, sums = [], [], {}
 
         def create(name):
             tmp = '.sdstudio-' + secrets.token_hex(16) + '.partial'
@@ -2883,7 +3279,8 @@ def save_backup(path, card, volumes, writer, ticket):
 
         def sidecar(target, digest):
             stream = create(target.name)
-            stream.write((digest + '\n').encode('ascii'))
+            sums[target.name] = (digest + '\n').encode('ascii')
+            stream.write(sums[target.name])
             stream.flush()
             os.fsync(stream.fileno())
 
@@ -2915,8 +3312,16 @@ def save_backup(path, card, volumes, writer, ticket):
                     raise ValueError(_BACKUP_EXISTS) from None
                 published.append((final, stream))
             _backup_absent(fd, path.stem if packed else short.name)
-            require(all(ours(name, stream) for name, stream in published), _BACKUP_CHANGED)
             require(_backup_ticket(path, card, volumes) == ticket, _BACKUP_DIR)
+            # Publicar muda o ctime. Confirma os restantes dados da imagem e
+            # relê as somas pelos descritores originais, mesmo após uma alteração no mesmo inode.
+            for name, stream in published:
+                if stream is image:
+                    require(_mark_tuple(os.fstat(stream.fileno()))[:-1] == mark[:-1], _BACKUP_CHANGED)
+                else:
+                    digest = sums[name]
+                    require(os.pread(stream.fileno(), len(digest) + 1, 0) == digest, _BACKUP_CHANGED)
+            require(all(ours(name, stream) for name, stream in published), _BACKUP_CHANGED)
             return expected
         except BaseException:
             for final, stream in reversed(published):
@@ -3012,9 +3417,8 @@ def main():
         global _startup_digest
         _startup_digest=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         require(_startup_digest==args[0],'O motor de preparação mudou.')
+        _setup_native()
         studio_session()
-    elif op=='list' and not args: emit('cards',cards=list_cards())
-    elif op=='validate' and len(args)==3: perform(op,*args)
     else: raise ValueError('Operação inválida.')
 
 if __name__=='__main__':

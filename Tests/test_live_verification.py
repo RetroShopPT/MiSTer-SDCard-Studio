@@ -104,6 +104,7 @@ class LiveReadback(unittest.TestCase):
                     yield stream
                 else:
                     class Reader:
+                        def fileno(_): return stream.fileno()
                         def read(_,size):
                             blocks.append(size)
                             if len(blocks)==2: self.control(False)

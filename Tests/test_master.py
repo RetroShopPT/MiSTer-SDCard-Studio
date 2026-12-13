@@ -68,6 +68,27 @@ class MasterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             self.load(tar)
 
+    def test_real_tar_gz_decrunch_phase_lifecycle(self):
+        # Real archive data, but no reader access and no installed card files.
+        large = bytes(range(256)) * 32768
+        self.data["games/Amiga/demo.adf"] = large
+        (self.root / "games/Amiga").mkdir(parents=True)
+        (self.root / "games/Amiga/demo.adf").write_bytes(large)
+        tar = self.base / "decrunch.tar.gz"
+        with tarfile.open(tar, "w:gz") as archive:
+            archive.add(self.master, arcname="v1")
+        (self.base / "decrunch.sha256").write_text(hashlib.sha256(tar.read_bytes()).hexdigest() + "  decrunch.tar.gz\n")
+        root, hashes, dirs, total, fingerprint = self.load(tar)
+        self.assertEqual((root / "games/Amiga/demo.adf").read_bytes(), large)
+        self.assertEqual(hashes["games/Amiga/demo.adf"], hashlib.sha256(large).hexdigest())
+        self.assertEqual(total, sum(map(len, self.data.values())))
+        phases = [event[0] for event in self.events]
+        self.assertLess(phases.index("A validar o arquivo"), phases.index("A extrair a cópia"))
+        self.assertLess(phases.index("A extrair a cópia"), phases.index("A analisar a origem"))
+        self.assertLess(phases.index("A analisar a origem"), phases.index("A verificar os ficheiros"))
+        self.assertEqual(phases[-1], "Origem verificada")
+        self.assertTrue(all(0 <= event[1] <= 1 for event in self.events))
+
     def test_bad_zip_paths_and_collisions(self):
         for names in [("../escaped",), ("/var/file",), ("A\\B",), ("X:/file",),
                       ("LINUX/z",), ("a", "a/z"), ("f/Café", "f/Cafe\u0301"), ("README", "readme")]:

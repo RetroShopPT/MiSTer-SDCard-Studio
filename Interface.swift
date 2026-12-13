@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 struct StudioView: View {
     @ObservedObject var model: StudioModel
     @State private var approval: Approval?
@@ -13,19 +14,39 @@ struct StudioView: View {
     private var backup: Bool { model.mode == .backup }
     private var clone: Bool { model.mode == .clone }
     private var count: Int { model.chosen.count }
+    private var modePicker: some View {
+        Picker(L("Modo"), selection: Binding(get: { model.mode.rawValue }, set: { value in
+            guard !model.busy && !model.downloading && !model.refreshing else {return}
+            if let mode=StudioMode(rawValue:value) { model.switchMode(mode) }
+        })) {
+            ForEach(StudioMode.allCases) { mode in Text(mode.name).tag(mode.rawValue) }
+        }.labelsHidden()
+    }
     var body: some View {
         VStack(spacing:0) {
             BrandStrip()
             HStack(spacing:12) {
-                Picker(L("Modo"),selection:Binding(get:{model.mode},set:{model.switchMode($0)})) {
-                    ForEach(StudioMode.allCases) { mode in Text(mode.name).tag(mode) }
-                }.pickerStyle(.segmented).frame(width:438).labelsHidden().disabled(model.busy || model.downloading || model.refreshing)
-                    .help(L("A mudança de modo fica bloqueada durante uma operação."))
-                LanguageMenu().disabled(model.busy || model.downloading)
+                modePicker.pickerStyle(.segmented).layoutPriority(1)
+                .disabled(model.busy || model.downloading || model.refreshing)
+                .help(L("A mudança de modo fica bloqueada durante uma operação."))
+                
                 Spacer(minLength: 4)
                 TodayView(history:model.history) { history=true }
             }.padding(.horizontal,24).padding(.vertical,12)
             Divider()
+                if model.mode == .single, let card=model.primary?.card {
+                    HStack(spacing:8) {
+                        Image(systemName:card.previewInstallation == "prepared" ? "checkmark.circle.fill" : "info.circle")
+                            .foregroundStyle(card.previewInstallation == "prepared" ? Color.green : Color.secondary)
+                        Text(card.previewInstallation == "prepared" ? (StudioLanguage.code == "pt" ? "Instalação MiSTer reconhecida" : "MiSTer installation recognised") :
+                             card.previewInstallation == "notPrepared" ? (StudioLanguage.code == "pt" ? "Cartão por preparar" : "Card needs preparation") :
+                             (StudioLanguage.code == "pt" ? "Instalação MiSTer não confirmada" : "MiSTer installation not confirmed"))
+                            .font(.callout.weight(.medium))
+                        Spacer()
+                        Text(card.displayLabel+" · "+card.displayCapacity).font(.caption).foregroundStyle(.secondary)
+                    }.padding(.horizontal,24).padding(.vertical,5)
+                }
+                VStack(spacing:0) {
             if !model.error.isEmpty { errorBanner }
             GeometryReader { proxy in
                 ScrollView {
@@ -39,7 +60,10 @@ struct StudioView: View {
                                     .font(.headline).studioPanel()
                             } else { sourceControls }
                             deviceBar
-                            if multi { grid(width:proxy.size.width) }
+                            if !backup, let review=model.currentSourceReview,
+                               review.active || (multi ? model.visible.isEmpty : model.primary == nil) {
+                                SourceReviewPanel(model:model,review:review)
+                            } else if multi { grid(width:proxy.size.width) }
                             else if let lane=model.primary { LanePanel(model:model,lane:lane,stop:stop,single:true) }
                             else { emptyState }
                         }
@@ -54,6 +78,7 @@ struct StudioView: View {
             if clone { cloneControls }
             else if backup { backupControls }
             else { controls }
+                }
         }
         .overlay(alignment:.top) {
             if !model.ejectNotice.isEmpty {
@@ -109,11 +134,8 @@ struct StudioView: View {
     @ViewBuilder private var sourceControls: some View {
         SourcePanel(model:model).equatable()
         if model.primary?.fullFormat != true && model.format == .fusion {
-            HStack(spacing:12) {
-                Label(L("A DE10-Nano expande o cartão e instala a MiSTer no primeiro arranque."),systemImage:"cpu")
-                Spacer()
-                Link(L("Projeto oficial"),destination:URL(string:"https://github.com/MiSTer-devel/mr-fusion/releases/tag/v2.10")!)
-            }.font(.callout).foregroundStyle(.secondary)
+            FusionNotice(status:model.fusionStatus,checking:model.checkingFusion,
+                         locked:model.busy || model.downloading,retry:model.checkFusionRelease)
         } else if model.primary?.fullFormat != true && model.format == .image {
             Label(model.source == nil ? L("Escolhe IMG, RAW, ISO, IMG.XZ, IMG.GZ ou ZIP com uma única imagem.") : L("Gravação integral · As partições da imagem são preservadas. O espaço restante fica por alocar."),systemImage:"externaldrive.badge.checkmark")
                 .font(.callout).foregroundStyle(.secondary)
@@ -142,10 +164,16 @@ struct StudioView: View {
     }
     private var emptyState: some View {
         VStack(spacing:9) {
-            HStack(spacing:-1) {
-                if multi { CardArt(color:.cyan,capacity:"SD",height:62).rotationEffect(.degrees(-14)).offset(x:6,y:6) }
-                CardArt(color:Color.studioPink,capacity:"SD",height:72)
-                if multi { CardArt(color:.orange,capacity:"SD",height:62).rotationEffect(.degrees(14)).offset(x:-6,y:6) }
+            Group {
+                if backup {
+                    BackupArt()
+                } else {
+                    HStack(spacing:-1) {
+                        if multi { CardArt(color:.cyan,capacity:"SD",height:62).rotationEffect(.degrees(-14)).offset(x:6,y:6) }
+                        CardArt(color:Color.studioPink,capacity:"SD",height:72)
+                        if multi { CardArt(color:.orange,capacity:"SD",height:62).rotationEffect(.degrees(14)).offset(x:-6,y:6) }
+                    }
+                }
             }.padding(.bottom,6)
             Text(model.cards.isEmpty ? (multi ? L("Liga os leitores ao Mac") : L("Insere um cartão SD")) : L(backup ? "Escolhe o cartão de origem" : "Escolhe o cartão de destino"))
                 .font(.system(size:17,weight:.semibold,design:.rounded))
@@ -175,7 +203,7 @@ struct StudioView: View {
                         if let l = model.primary, !model.cards.contains(where:{$0.id==l.id}) {
                             Text(l.card.disk+" · "+l.phase).tag(l.id)
                         }
-                        ForEach(model.cards) { c in Text(c.displayLabel+" · "+c.capacity+" · "+c.disk).tag(c.id) }
+                        ForEach(model.cards) { c in Text(c.displayLabel+" · "+c.displayCapacity+" · "+c.disk).tag(c.id) }
                     }.labelsHidden().frame(maxWidth:320)
                 }
                 Spacer(minLength:0)
@@ -358,7 +386,7 @@ struct StudioView: View {
         HStack(spacing:11) {
             if multi {
                 Text(count == 0 ? L("Nenhum selecionado") : count == 1 ? L("1 selecionado") : L("%@ selecionados").replacingOccurrences(of:"%@",with:String(count))).font(.callout.bold()).monospacedDigit()
-                if model.busy { Text(L("Aguarda a ejeção de cada cartão.")).font(.callout).foregroundStyle(.secondary) }
+                if model.busy { Text(L(model.reviewingSource ? "Sem cartão SD" : "Aguarda a ejeção de cada cartão.")).font(.callout).foregroundStyle(.secondary) }
                 else { Text(L("Máximo de 8 em simultâneo")).font(.callout).foregroundStyle(.secondary) }
             } else {
                 Button { formatApproval = model.fullFormatPlan } label: {
@@ -366,17 +394,75 @@ struct StudioView: View {
                 }.disabled(model.fullFormatPlan == nil).fixedSize()
                     .help(L("Apaga o cartão e cria um volume exFAT vazio. Não requer origem."))
                 ViewThatFits(in:.horizontal) {
-                    Label(model.busy ? (model.primary?.fullFormat == true ? L("O cartão ficará montado.") : L("Mantém o cartão ligado até à ejeção.")) : "MISTER_SD · exFAT",systemImage:model.busy && model.primary?.fullFormat != true ? "eject" : "sdcard")
+                    Label(model.reviewingSource ? L("Sem cartão SD") : model.busy ? (model.primary?.fullFormat == true ? L("O cartão ficará montado.") : L("Mantém o cartão ligado até à ejeção.")) : "MISTER_SD · exFAT",systemImage:model.reviewingSource ? "doc.zipper" : model.busy && model.primary?.fullFormat != true ? "eject" : "sdcard")
                         .font(.callout).foregroundStyle(.secondary).fixedSize()
                     Color.clear.frame(width:0,height:0)
                 }
             }
             Spacer(minLength:0)
-            Button(L("Verificar sem gravar")) { model.verify() }.disabled(!model.canStart || model.scanning).fixedSize()
+            Button(L("Verificar sem gravar")) { model.verify() }.disabled(!model.canVerify).fixedSize()
+                .help(L("Podes verificar a origem sem um cartão SD."))
             Button { approval=model.selection } label: {
                 Label(prepareTitle,systemImage:"sdcard")
             }.buttonStyle(.borderedProminent).tint(Color.studioPink).disabled(!model.canStart || model.scanning).fixedSize()
         }.controlSize(.large).lineLimit(2).minimumScaleFactor(0.9).padding(.horizontal,24).padding(.vertical,13)
+    }
+}
+
+private struct FusionNotice: View {
+    let status: FusionReleaseStatus?
+    let checking: Bool
+    let locked: Bool
+    let retry: () -> Void
+
+    private var notes: [String] {
+        guard let status else { return [] }
+        var items = [String]()
+        if let tag = status.newerTag { items.append(L("Nova versão no GitHub")+" · "+tag) }
+        switch status.archive {
+        case .republished: items.append(L("ZIP republicado")+" · "+FusionReleaseStatus.approvedTag)
+        case .missing: items.append(L("ZIP indisponível")+" · "+FusionReleaseStatus.approvedTag)
+        case .unknown: items.append(L("Verificação indisponível"))
+        case .unchanged:
+            if !status.latestKnown { items.append(L("Verificação indisponível")) }
+        }
+        return items
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:7) {
+            HStack(spacing:10) {
+                Label(L("A DE10-Nano expande o cartão e instala a MiSTer no primeiro arranque."),systemImage:"cpu")
+                    .fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:0)
+                if checking {
+                    Text(L("A consultar o GitHub…"))
+                } else {
+                    Link(L("Projeto oficial"),destination:FusionReleaseStatus.releases).fixedSize()
+                }
+                Button(action:retry) {
+                    if status == nil && !checking {
+                        Label(L("Verificar atualizações"),systemImage:"arrow.clockwise.circle")
+                            .foregroundStyle(Color.accentColor).fixedSize()
+                    } else {
+                        Image(systemName:"arrow.clockwise.circle").font(.body)
+                    }
+                }
+                .buttonStyle(.plain).disabled(locked || checking)
+                .accessibilityLabel(L("Verificar atualizações")).help(L("Verificar atualizações"))
+            }
+            if !notes.isEmpty {
+                HStack(alignment:.top,spacing:7) {
+                    Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(notes.joined(separator:"  ·  ")).fontWeight(.semibold).foregroundStyle(.primary)
+                        Text(L("Só a versão %@ foi aprovada para gravação. O aviso não altera a imagem selecionada.")
+                            .replacingOccurrences(of:"%@",with:FusionReleaseStatus.approvedTag))
+                    }.fixedSize(horizontal:false,vertical:true)
+                }.padding(.horizontal,10).padding(.vertical,7).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(.orange.opacity(0.09),in:RoundedRectangle(cornerRadius:8))
+            }
+        }.font(.callout).foregroundStyle(.secondary)
     }
 }
 

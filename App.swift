@@ -6,15 +6,19 @@ struct StudioApplication: App {
     @NSApplicationDelegateAdaptor(StudioDelegate.self) private var delegate
     @AppStorage(StudioLanguage.key) private var language="auto"
     @StateObject private var model = StudioModel()
+    @StateObject private var appUpdates = StudioSparkleUpdates()
     @AppStorage("mechanicalTyping") private var typing = true
     var body: some Scene {
         Window(StudioBrand.windowTitle, id: "production") {
             StudioView(model: model)
+                .disabled(appUpdates.checking)
                 .environment(\.locale,StudioLanguage.locale)
                 .id(language)
                 .onChange(of:language) { _,_ in model.languageChanged() }
                 .onAppear {
                     delegate.model = model
+                    appUpdates.connect(model: model)
+                    model.setAdvancedUsers(false)
                     model.start()
                     NSApp.activate(ignoringOtherApps: true)
                 }
@@ -25,11 +29,27 @@ struct StudioApplication: App {
             CommandGroup(after: .toolbar) {
                 Toggle(L("Escrita mecânica"),isOn:$typing)
             }
+            CommandGroup(after: .appSettings) {
+                Button(StudioSparkleUpdates.menuTitle) { appUpdates.check() }.disabled(appUpdates.checking || model.busy || model.downloading || model.checkingFusion || model.refreshing || model.preparedUpdateCard != nil)
+            }
             CommandGroup(replacing: .appInfo) {
                 Button(L("Acerca do MiSTer SDCard Studio")) {
                     delegate.showStudioAbout()
                 }
             }
+        }
+        Settings {
+            Form {
+                Picker(L("Idioma"),selection:$language) {
+                    Text(L("Seguir o macOS")).tag("auto")
+                    ForEach(StudioLanguage.menuOrder,id:\.self) { i in
+                        Text(verbatim:StudioLanguage.names[i]).tag(StudioLanguage.supported[i])
+                    }
+                }
+                Toggle(L("Escrita mecânica"),isOn:$typing)
+            }.formStyle(.grouped).padding(18).frame(width:440)
+             .environment(\.locale,StudioLanguage.locale)
+             .disabled(appUpdates.checking || model.busy || model.downloading || model.refreshing || model.preparedUpdateCard != nil)
         }
     }
 }
@@ -55,7 +75,7 @@ struct StudioApplication: App {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if model?.busy == true {
+        if let model, model.busy || model.downloading || model.checkingFusion || model.refreshing || model.preparedUpdateCard != nil {
             let alert = NSAlert()
             alert.messageText = L("Há cartões em preparação")
             alert.informativeText = L("Aguarda o fim das operações ou cancela cada uma no respetivo painel antes de sair.")

@@ -1,13 +1,27 @@
-# MiSTer SDCard Studio 2.8
+# MiSTer SDCard Studio 3.2.1
 
-Install MiSTer, clone cards, create backups or restore a card on a Mac. Prepare up to eight cards at once.
+**Public source preview · Build 25 · Apple Silicon · macOS 14+**
 
-[**Download source ZIP · build 36**](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/archive/refs/tags/v2.8.0-build.36.zip) · [Tutorial](https://ultimatemister.com/tutorials/mister-sdcard-studio/?studio=28036) · [English manual](Guide-EN.md) · [Manual em português](README.pt-PT.md)
+Prepare, format, verify, back up, restore and clone MiSTer SD cards. This public Stable-series source preview includes the maintenance corrections and Sparkle 2.10.1. The separate private Beta/Alpha/Experimental branches are not included. No public Update All, Insert Coin or Fusion modules are enabled or distributed here; use the official MiSTer tools.
 
-1. **Apple Silicon · macOS 14+** — Unzip, open `MiSTerSD.xcodeproj` in Xcode and press **⌘R**.
-2. For a fresh install, choose **Single Card → Mr. Fusion** and download the installer.
-3. **Preparation erases the target.** Back up first. Check the card and click **Prepare card…**
+[Interactive manual (EN / PT-PT)](https://ultimatemister.com/tutorials/mister-sdcard-studio/) · [English guide](Guide-EN.md) · [Guia em português](README.pt-PT.md) · [Public releases](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/releases)
 
-![MiSTer SDCard Studio managing four simulated cards](docs/Multi-EN.png)
+## Build on your Mac
 
-[Control verification](Guide-EN.md#change-verification-while-copying) · [Eject a card](Guide-EN.md#eject-a-card) · [exFAT error −69673](Guide-EN.md#exfat-verification-error-69673) · [Prerelease notes](https://github.com/RetroShopPT/MiSTer-SDCard-Studio/releases/tag/v2.8.0-build.36)
+Install Xcode with its macOS SDK and command-line tools. Extract the source archive, then in Terminal at the extracted folder run:
+
+```sh
+/bin/bash ./Build-Public.command
+```
+
+This creates a temporary local build, compiles the native transfer helper and seals its hashes, runs synthetic tests and verifies the local signature. It does not install the application or write to a card. Open the reported app only after reading the safety instructions. The local build is not Developer ID notarized. Do not treat this source preview as a production-certified release.
+
+## Important
+
+- Back up your original SD card. Formatting, preparation, restore and cloning erase the confirmed destination.
+- Confirm the reader, capacity, disk number and source before writing. Retain full verification and wait for ejection. Test the prepared card on the MiSTer.
+- Sparkle 2.10.1 is integrated, but signed Stable feed provisioning and live update/restart qualification are pending. Automatic updates are disabled. Keep using the release index until that channel is ready.
+- Machine-specific volume exclusions, private binaries, catalogues, SD contents, credentials and signing keys are not distributed. The public build optionally preserves existing local exclusions from trusted older Studio installations.
+
+Production Studio by UltimateMiSTer.com · Developed by Ricardo Saraiva.
+

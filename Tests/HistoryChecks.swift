@@ -52,6 +52,14 @@ struct HistoryChecks {
             precondition(localized.contains(L("Preparado")) && localized.contains(L("Erro")))
             precondition(localized.contains("\"'@ativo\"") && localized.contains("\"'-falha começo\""))
         }
+        for code in StudioLanguage.supported {
+            StudioLanguage.overrideForTests = code
+            let csv = String(decoding: saved.exportData(todayOnly: true), as: UTF8.self)
+            let header = csv.components(separatedBy: "\r\n")[0]
+            precondition(header.components(separatedBy: ";").count == 11, code)
+            precondition(csv.contains(L("Cancelado")) && csv.contains(L("Erro")), code)
+            precondition(csv.contains(L("Preparado")), code)
+        }
         StudioLanguage.overrideForTests = "pt"
         var log = try Data(contentsOf: file)
         log.append(Data("{broken".utf8))
@@ -62,6 +70,6 @@ struct HistoryChecks {
         let ptWarning = recovered.warning
         StudioLanguage.overrideForTests = "fr"
         precondition(recovered.warning != ptWarning && recovered.warning?.contains("ignorés") == true)
-        print("History checks passed: four languages, persistence, daily totals, CSV, formula protection, partial record recovery.")
+        print("History checks passed: 14 languages, persistence, daily totals, CSV, formula protection, partial record recovery.")
     }
 }

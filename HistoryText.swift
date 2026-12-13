@@ -1,58 +1,37 @@
-// Portuguese keys and translations in the order English, Spanish, French.
+// Português → EN, ES, FR, DE, IT, JA, HR, NL, FI, EL, KO, NB, SV.
 let historyText: [String: [String]] = [
-    "Dados não verificados": ["Data not verified", "Datos no verificados", "Données non vérifiées"],
-    "Verificação após a cópia ativada.": ["Verification after copying enabled.", "Verificación tras la copia activada.", "Vérification après la copie activée."],
-    "Verificação após a cópia desativada.": ["Verification after copying disabled.", "Verificación tras la copia desactivada.", "Vérification après la copie désactivée."],
-    "A releitura foi interrompida. Os dados não foram verificados.": ["Readback stopped. Data was not verified.", "Relectura interrumpida. No se verificaron los datos.", "Relecture interrompue. Les données n’ont pas été vérifiées."],
-    "Preparado": ["Ready", "Preparada", "Prête"],
-    "Cancelado": ["Cancelled", "Cancelada", "Annulée"],
-    "Erro": ["Error", "Error", "Erreur"],
-    "Hoje": ["Today", "Hoy", "Aujourd’hui"],
-    "Tudo": ["All", "Todo", "Tout"],
-    "Erros": ["Errors", "Errores", "Erreurs"],
-    "Produção": ["Production", "Producción", "Production"],
-    "Histórico de produção": ["Production history", "Historial de producción", "Historique de production"],
-    "Resumo de hoje": ["Today’s summary", "Resumen de hoy", "Bilan du jour"],
-    "Preparados": ["Ready", "Preparadas", "Prêtes"],
-    "Com erro": ["Failed", "Con errores", "En échec"],
-    "Dados verificados": ["Verified data", "Datos verificados", "Données vérifiées"],
-    "Tempo médio": ["Average time", "Tiempo medio", "Durée moyenne"],
-    "Os dados e o tempo médio referem-se aos cartões preparados com sucesso hoje.": [
-        "Data and average time include only cards successfully prepared today.",
-        "Los datos y el tiempo medio corresponden solo a las tarjetas preparadas correctamente hoy.",
-        "Les données et la durée moyenne concernent uniquement les cartes préparées avec succès aujourd’hui."
-    ],
-    "Registos": ["Records", "Registros", "Enregistrements"],
-    "1 registo": ["1 record", "1 registro", "1 enregistrement"],
-    "%@ registos": ["%@ records", "%@ registros", "%@ enregistrements"],
-    "Sem erros registados": ["No errors recorded", "No hay errores registrados", "Aucune erreur enregistrée"],
-    "Sem preparações registadas": ["No cards processed yet", "Aún no se han preparado tarjetas", "Aucune préparation enregistrée"],
-    "O histórico é atualizado quando termina a preparação de cada cartão.": [
-        "History updates when each card’s preparation ends.",
-        "El historial se actualiza al terminar la preparación de cada tarjeta.",
-        "L’historique est mis à jour à la fin de la préparation de chaque carte."
-    ],
-    "Registos ilegíveis ignorados": ["Unreadable records skipped", "Registros ilegibles omitidos", "Enregistrements illisibles ignorés"],
-    "Não foi possível ler o histórico.": [
-        "Couldn’t read the history.", "No se pudo leer el historial.", "Impossible de lire l’historique."
-    ],
-    "Há registos por guardar. Exporta o histórico antes de sair.": [
-        "Some records couldn’t be saved. Export the history before quitting.",
-        "Quedan registros sin guardar. Exporta el historial antes de salir.",
-        "Certains enregistrements n’ont pas été sauvegardés. Exportez l’historique avant de quitter."
-    ],
-    "Exportar": ["Export", "Exportar", "Exporter"],
-    "Exportar CSV…": ["Export CSV…", "Exportar CSV…", "Exporter en CSV…"],
-    "Exportar os registos apresentados": ["Export displayed records", "Exportar los registros visibles", "Exporter les enregistrements affichés"],
-    "Exportar os registos do filtro selecionado": [
-        "Export the records matching the selected filter", "Exportar los registros del filtro seleccionado",
-        "Exporter les enregistrements correspondant au filtre sélectionné"
-    ],
-    "Não foi possível exportar o CSV.": ["Couldn’t export the CSV file.", "No se pudo exportar el CSV.", "Impossible d’exporter le fichier CSV."],
-    "Fechar": ["Close", "Cerrar", "Fermer"],
-    "Início;Fim;Duração (s);Dispositivo;Volume inicial;Capacidade;Leitor;Origem;Resultado;Bytes verificados;Detalhe": [
-        "Start;End;Duration (s);Device;Original volume;Capacity;Reader;Source;Result;Verified bytes;Details",
-        "Inicio;Fin;Duración (s);Dispositivo;Volumen inicial;Capacidad;Lector;Origen;Resultado;Bytes verificados;Detalle",
-        "Début;Fin;Durée (s);Périphérique;Volume initial;Capacité;Lecteur;Source;Résultat;Octets vérifiés;Détail"
-    ]
+    "Dados não verificados": ["Data not verified", "Datos no verificados", "Données non vérifiées", "Daten nicht geprüft", "Dati non verificati", "データ未検証", "Podaci nisu provjereni", "Gegevens niet gecontroleerd", "Tietoja ei tarkistettu", "Μη επαληθευμένα δεδομένα", "데이터 미검증", "Data ikke verifisert", "Data ej verifierade"],
+    "Verificação após a cópia ativada.": ["Verification after copying enabled.", "Verificación tras la copia activada.", "Vérification après la copie activée.", "Prüfung nach dem Kopieren aktiviert.", "Verifica dopo la copia attivata.", "コピー後の検証をオンにしました。", "Provjera nakon kopiranja je uključena.", "Controle na kopiëren ingeschakeld.", "Kopioinnin jälkeinen tarkistus käytössä.", "Η επαλήθευση μετά την αντιγραφή ενεργοποιήθηκε.", "복사 후 검증을 켰습니다.", "Verifisering etter kopiering slått på.", "Verifiering efter kopiering aktiverad."],
+    "Verificação após a cópia desativada.": ["Verification after copying disabled.", "Verificación tras la copia desactivada.", "Vérification après la copie désactivée.", "Prüfung nach dem Kopieren deaktiviert.", "Verifica dopo la copia disattivata.", "コピー後の検証をオフにしました。", "Provjera nakon kopiranja je isključena.", "Controle na kopiëren uitgeschakeld.", "Kopioinnin jälkeinen tarkistus pois käytöstä.", "Η επαλήθευση μετά την αντιγραφή απενεργοποιήθηκε.", "복사 후 검증을 껐습니다.", "Verifisering etter kopiering slått av.", "Verifiering efter kopiering avaktiverad."],
+    "A releitura foi interrompida. Os dados não foram verificados.": ["Readback stopped. Data was not verified.", "Relectura interrumpida. No se verificaron los datos.", "Relecture interrompue. Les données n’ont pas été vérifiées.", "Zurücklesen gestoppt. Die Daten wurden nicht geprüft.", "Rilettura interrotta. I dati non sono stati verificati.", "再読み取りを停止しました。データは検証されていません。", "Ponovno čitanje je zaustavljeno. Podaci nisu provjereni.", "Teruglezen gestopt. De gegevens zijn niet gecontroleerd.", "Takaisinluku pysäytettiin. Tietoja ei tarkistettu.", "Η νέα ανάγνωση σταμάτησε. Τα δεδομένα δεν επαληθεύτηκαν.", "다시 읽기를 중단했습니다. 데이터가 검증되지 않았습니다.", "Tilbakelesing stoppet. Dataene ble ikke verifisert.", "Återläsningen stoppades. Inga data verifierades."],
+    "Preparado": ["Ready", "Preparada", "Prête", "Bereit", "Pronta", "準備完了", "Spremna", "Gereed", "Valmis", "Έτοιμη", "준비 완료", "Klart", "Klart"],
+    "Cancelado": ["Cancelled", "Cancelada", "Annulée", "Abgebrochen", "Annullata", "キャンセル済み", "Otkazano", "Geannuleerd", "Peruttu", "Ακυρώθηκε", "취소됨", "Avbrutt", "Avbrutet"],
+    "Erro": ["Error", "Error", "Erreur", "Fehler", "Errore", "エラー", "Greška", "Fout", "Virhe", "Σφάλμα", "오류", "Feil", "Fel"],
+    "Hoje": ["Today", "Hoy", "Aujourd’hui", "Heute", "Oggi", "今日", "Danas", "Vandaag", "Tänään", "Σήμερα", "오늘", "I dag", "I dag"],
+    "Tudo": ["All", "Todo", "Tout", "Alle", "Tutto", "すべて", "Sve", "Alles", "Kaikki", "Όλα", "전체", "Alle", "Alla"],
+    "Erros": ["Errors", "Errores", "Erreurs", "Fehler", "Errori", "エラー", "Greške", "Fouten", "Virheet", "Σφάλματα", "오류", "Feil", "Fel"],
+    "Produção": ["Production", "Producción", "Production", "Produktion", "Produzione", "作成実績", "Proizvodnja", "Productie", "Tuotanto", "Παραγωγή", "제작", "Produksjon", "Produktion"],
+    "Histórico de produção": ["Production history", "Historial de producción", "Historique de production", "Produktionsverlauf", "Cronologia di produzione", "作成履歴", "Povijest proizvodnje", "Productiegeschiedenis", "Tuotantohistoria", "Ιστορικό παραγωγής", "제작 기록", "Produksjonshistorikk", "Produktionshistorik"],
+    "Resumo de hoje": ["Today’s summary", "Resumen de hoy", "Bilan du jour", "Tagesübersicht", "Riepilogo di oggi", "今日の概要", "Današnji pregled", "Overzicht van vandaag", "Päivän yhteenveto", "Σημερινή σύνοψη", "오늘의 요약", "Dagens sammendrag", "Dagens sammanfattning"],
+    "Preparados": ["Ready", "Preparadas", "Prêtes", "Bereit", "Pronte", "準備完了", "Spremne", "Gereed", "Valmiit", "Έτοιμες", "준비 완료", "Klare", "Klara"],
+    "Com erro": ["Failed", "Con errores", "En échec", "Fehlgeschlagen", "Non riuscite", "失敗", "Neuspjelo", "Mislukt", "Epäonnistuneet", "Απέτυχαν", "실패", "Mislyktes", "Misslyckade"],
+    "Dados verificados": ["Verified data", "Datos verificados", "Données vérifiées", "Geprüfte Daten", "Dati verificati", "検証済みデータ", "Provjereni podaci", "Gecontroleerde gegevens", "Tarkistetut tiedot", "Επαληθευμένα δεδομένα", "검증된 데이터", "Verifiserte data", "Verifierade data"],
+    "Tempo médio": ["Average time", "Tiempo medio", "Durée moyenne", "Durchschnittszeit", "Tempo medio", "平均時間", "Prosječno vrijeme", "Gemiddelde tijd", "Keskiaika", "Μέσος χρόνος", "평균 시간", "Gjennomsnittstid", "Genomsnittstid"],
+    "Os dados e o tempo médio referem-se aos cartões preparados com sucesso hoje.": ["Data and average time include only cards successfully prepared today.", "Los datos y el tiempo medio corresponden solo a las tarjetas preparadas correctamente hoy.", "Les données et la durée moyenne concernent uniquement les cartes préparées avec succès aujourd’hui.", "Datenmenge und Durchschnittszeit beziehen sich nur auf heute erfolgreich vorbereitete Karten.", "I dati e il tempo medio riguardano solo le schede preparate oggi con successo.", "データ量と平均時間の集計対象は、本日準備が正常に完了したカードのみです。", "Podaci i prosječno vrijeme uključuju samo danas uspješno pripremljene kartice.", "De gegevens en gemiddelde tijd gelden alleen voor kaarten die vandaag met succes zijn voorbereid.", "Tietomäärä ja keskiaika koskevat vain tänään onnistuneesti valmisteltuja kortteja.", "Τα δεδομένα και ο μέσος χρόνος αφορούν μόνο τις κάρτες που προετοιμάστηκαν με επιτυχία σήμερα.", "데이터와 평균 시간에는 오늘 준비를 완료한 카드만 포함됩니다.", "Data og gjennomsnittstid gjelder bare kort som ble klargjort uten feil i dag.", "Data och genomsnittstid gäller bara de kort som förberetts utan fel i dag."],
+    "Registos": ["Records", "Registros", "Enregistrements", "Einträge", "Voci", "記録", "Zapisi", "Vermeldingen", "Merkinnät", "Εγγραφές", "기록", "Oppføringer", "Poster"],
+    "1 registo": ["1 record", "1 registro", "1 enregistrement", "1 Eintrag", "1 voce", "1件の記録", "1 zapis", "1 vermelding", "1 merkintä", "1 εγγραφή", "기록 1개", "1 oppføring", "1 post"],
+    "%@ registos": ["%@ records", "%@ registros", "%@ enregistrements", "%@ Einträge", "%@ voci", "%@件の記録", "Broj zapisa · %@", "%@ vermeldingen", "%@ merkintää", "%@ εγγραφές", "기록 %@개", "%@ oppføringer", "%@ poster"],
+    "Sem erros registados": ["No errors recorded", "No hay errores registrados", "Aucune erreur enregistrée", "Keine Fehler aufgezeichnet", "Nessun errore registrato", "エラーの記録はありません", "Nema zabilježenih grešaka", "Geen fouten vastgelegd", "Ei kirjattuja virheitä", "Δεν καταγράφηκαν σφάλματα", "기록된 오류 없음", "Ingen feil registrert", "Inga fel registrerade"],
+    "Sem preparações registadas": ["No cards processed yet", "Aún no se han preparado tarjetas", "Aucune préparation enregistrée", "Noch keine Karten verarbeitet", "Nessuna scheda elaborata finora", "まだカードを処理していません", "Još nema obrađenih kartica", "Nog geen kaarten verwerkt", "Kortteja ei ole vielä käsitelty", "Δεν έχουν υποβληθεί κάρτες σε επεξεργασία", "아직 처리한 카드 없음", "Ingen kort behandlet ennå", "Inga kort har behandlats än"],
+    "O histórico é atualizado quando termina a preparação de cada cartão.": ["History updates when each card’s preparation ends.", "El historial se actualiza al terminar la preparación de cada tarjeta.", "L’historique est mis à jour à la fin de la préparation de chaque carte.", "Der Verlauf wird nach der Vorbereitung jeder Karte aktualisiert.", "La cronologia si aggiorna al termine della preparazione di ogni scheda.", "カードの準備が1枚ずつ終了するたびに履歴が更新されます。", "Povijest se ažurira kad završi priprema svake kartice.", "De geschiedenis wordt na de voorbereiding van elke kaart bijgewerkt.", "Historia päivittyy kunkin kortin valmistelun päätyttyä.", "Το ιστορικό ενημερώνεται μόλις ολοκληρωθεί η προετοιμασία κάθε κάρτας.", "카드 한 장의 준비가 끝날 때마다 기록이 갱신됩니다.", "Historikken oppdateres når klargjøringen av hvert kort er ferdig.", "Historiken uppdateras när förberedelsen av varje kort avslutas."],
+    "Registos ilegíveis ignorados": ["Unreadable records skipped", "Registros ilegibles omitidos", "Enregistrements illisibles ignorés", "Unlesbare Einträge übersprungen", "Voci illeggibili ignorate", "読み取れない記録をスキップしました", "Nečitljivi zapisi preskočeni", "Onleesbare vermeldingen overgeslagen", "Lukukelvottomat merkinnät ohitettu", "Παραλείφθηκαν μη αναγνώσιμες εγγραφές", "읽을 수 없는 기록 건너뜀", "Uleselige oppføringer utelatt", "Oläsliga poster överhoppade"],
+    "Não foi possível ler o histórico.": ["Couldn’t read the history.", "No se pudo leer el historial.", "Impossible de lire l’historique.", "Verlauf konnte nicht gelesen werden.", "Impossibile leggere la cronologia.", "履歴を読み取れませんでした。", "Nije moguće pročitati povijest.", "Geschiedenis kon niet worden gelezen.", "Historiaa ei voitu lukea.", "Αδυναμία ανάγνωσης ιστορικού.", "기록을 읽을 수 없습니다.", "Kunne ikke lese historikken.", "Kunde inte läsa historiken."],
+    "Há registos por guardar. Exporta o histórico antes de sair.": ["Some records couldn’t be saved. Export the history before quitting.", "Quedan registros sin guardar. Exporta el historial antes de salir.", "Certains enregistrements n’ont pas été sauvegardés. Exportez l’historique avant de quitter.", "Einige Einträge konnten nicht gesichert werden. Exportiere den Verlauf vor dem Beenden.", "Impossibile salvare alcune voci. Esporta la cronologia prima di uscire.", "一部の記録を保存できませんでした。終了前に履歴を書き出してください。", "Neke zapise nije moguće spremiti. Izvezite povijest prije izlaska.", "Sommige vermeldingen konden niet worden bewaard. Exporteer de geschiedenis voordat je stopt.", "Kaikkia merkintöjä ei voitu tallentaa. Vie historia ennen lopettamista.", "Ορισμένες εγγραφές δεν αποθηκεύτηκαν. Κάντε εξαγωγή του ιστορικού πριν από την έξοδο.", "일부 기록을 저장할 수 없습니다. 종료하기 전에 기록을 내보내세요.", "Enkelte oppføringer kunne ikke arkiveres. Eksporter historikken før du avslutter.", "Vissa poster kunde inte sparas. Exportera historiken innan du avslutar."],
+    "Exportar": ["Export", "Exportar", "Exporter", "Exportieren", "Esporta", "書き出す", "Izvezi", "Exporteer", "Vie", "Εξαγωγή", "내보내기", "Eksporter", "Exportera"],
+    "Exportar CSV…": ["Export CSV…", "Exportar CSV…", "Exporter en CSV…", "CSV exportieren…", "Esporta CSV…", "CSVを書き出す…", "Izvezi CSV…", "Exporteer CSV…", "Vie CSV…", "Εξαγωγή CSV…", "CSV 내보내기…", "Eksporter CSV…", "Exportera CSV…"],
+    "Exportar os registos apresentados": ["Export displayed records", "Exportar los registros visibles", "Exporter les enregistrements affichés", "Angezeigte Einträge exportieren", "Esporta le voci visualizzate", "表示中の記録を書き出す", "Izvezi prikazane zapise", "Exporteer de getoonde vermeldingen", "Vie näkyvät merkinnät", "Εξαγωγή εμφανιζόμενων εγγραφών", "표시된 기록 내보내기", "Eksporter viste oppføringer", "Exportera visade poster"],
+    "Exportar os registos do filtro selecionado": ["Export the records matching the selected filter", "Exportar los registros del filtro seleccionado", "Exporter les enregistrements correspondant au filtre sélectionné", "Einträge für den gewählten Filter exportieren", "Esporta le voci che corrispondono al filtro selezionato", "選択したフィルタに一致する記録を書き出す", "Izvezi zapise prema odabranom filtru", "Exporteer de vermeldingen die aan het gekozen filter voldoen", "Vie valitun suodattimen mukaiset merkinnät", "Εξαγωγή εγγραφών που αντιστοιχούν στο επιλεγμένο φίλτρο", "선택한 필터에 맞는 기록 내보내기", "Eksporter oppføringer som samsvarer med det valgte filteret", "Exportera poster som matchar det valda filtret"],
+    "Não foi possível exportar o CSV.": ["Couldn’t export the CSV file.", "No se pudo exportar el CSV.", "Impossible d’exporter le fichier CSV.", "CSV-Datei konnte nicht exportiert werden.", "Impossibile esportare il file CSV.", "CSVファイルを書き出せませんでした。", "Izvoz CSV datoteke nije uspio.", "CSV-bestand kon niet worden geëxporteerd.", "CSV-tiedoston vienti epäonnistui.", "Αδυναμία εξαγωγής αρχείου CSV.", "CSV 파일을 내보낼 수 없습니다.", "Kunne ikke eksportere CSV-filen.", "Kunde inte exportera CSV-filen."],
+    "Fechar": ["Close", "Cerrar", "Fermer", "Schließen", "Chiudi", "閉じる", "Zatvori", "Sluit", "Sulje", "Κλείσιμο", "닫기", "Lukk", "Stäng"],
+    "Início;Fim;Duração (s);Dispositivo;Volume inicial;Capacidade;Leitor;Origem;Resultado;Bytes verificados;Detalhe": ["Start;End;Duration (s);Device;Original volume;Capacity;Reader;Source;Result;Verified bytes;Details", "Inicio;Fin;Duración (s);Dispositivo;Volumen inicial;Capacidad;Lector;Origen;Resultado;Bytes verificados;Detalle", "Début;Fin;Durée (s);Périphérique;Volume initial;Capacité;Lecteur;Source;Résultat;Octets vérifiés;Détail", "Start;Ende;Dauer (s);Gerät;Ursprüngliches Volume;Kapazität;Lesegerät;Quelle;Ergebnis;Geprüfte Bytes;Details", "Inizio;Fine;Durata (s);Dispositivo;Volume originale;Capacità;Lettore;Origine;Risultato;Byte verificati;Dettagli", "開始;終了;所要時間（秒）;デバイス;元のボリューム;容量;リーダー;コピー元;結果;検証済みバイト数;詳細", "Početak;Kraj;Trajanje (s);Uređaj;Izvorna jedinica;Kapacitet;Čitač;Izvor;Rezultat;Provjereni bajtovi;Pojedinosti", "Begin;Einde;Duur (s);Apparaat;Oorspronkelijk volume;Capaciteit;Lezer;Bron;Resultaat;Gecontroleerde bytes;Details", "Alku;Loppu;Kesto (s);Laite;Alkuperäinen taltio;Kapasiteetti;Lukija;Lähde;Tulos;Tarkistetut tavut;Lisätiedot", "Έναρξη;Λήξη;Διάρκεια (s);Συσκευή;Αρχικός τόμος;Χωρητικότητα;Συσκευή ανάγνωσης;Πηγή;Αποτέλεσμα;Επαληθευμένα byte;Λεπτομέρειες", "시작;종료;소요 시간(초);기기;원래 볼륨;용량;리더기;원본;결과;검증된 바이트;세부사항", "Start;Slutt;Varighet (s);Enhet;Opprinnelig volum;Kapasitet;Leser;Kilde;Resultat;Verifiserte byte;Detaljer", "Start;Slut;Varaktighet (s);Enhet;Ursprunglig volym;Kapacitet;Läsare;Källa;Resultat;Verifierade byte;Detaljer"]
 ]

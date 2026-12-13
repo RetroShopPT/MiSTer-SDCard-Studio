@@ -16,7 +16,7 @@ enum StudioBrand {
         // Omit only a zero patch, retaining versions such as 2.7.1 and 2.10.
         let parts = version.split(separator: ".")
         let display = parts.count == 3 && parts.last == "0" ? String(version.dropLast(2)) : version
-        return name + " v" + display
+        return name + " v" + display + " Preview"
     }
 
     static let windowTitle = title(version:
@@ -126,7 +126,7 @@ struct StudioAbout: View {
         let release = info?["CFBundleShortVersionString"] as? String
             ?? ProcessInfo.processInfo.environment["MISTER_PREVIEW_VERSION"] ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
-        return "v\(release)  ·  Build \(build)"
+        return "v\(release) Preview  ·  Build \(build)"
     }
 
     private var contacts: some View {
@@ -163,12 +163,7 @@ struct StudioAbout: View {
     }
 
     private var iconHint: String {
-        switch StudioLanguage.code {
-        case "pt": return secret ? "Voltar aos créditos" : "Descobrir a surpresa"
-        case "es": return secret ? "Volver a los créditos" : "Descubrir la sorpresa"
-        case "fr": return secret ? "Retour aux crédits" : "Découvrir la surprise"
-        default: return secret ? "Back to credits" : "Reveal the surprise"
-        }
+        secret ? L("Voltar aos créditos") : L("Descobrir a surpresa")
     }
 
     private var stripes: some View {
@@ -301,6 +296,30 @@ struct CardArt: View {
     }
 }
 
+struct TransferArrow: View {
+    var body: some View {
+        Image(systemName:"arrow.right").font(.system(size:26,weight:.heavy))
+            .foregroundStyle(LinearGradient(colors:[.cyan,.indigo,.studioPink],startPoint:.leading,endPoint:.trailing))
+            .frame(width:38).accessibilityHidden(true)
+    }
+}
+
+struct BackupArt: View {
+    // Finder's disk icon illustrates the direction only. The save panel chooses the destination.
+    private static let disk = NSWorkspace.shared.icon(forFile:"/")
+
+    var body: some View {
+        HStack(spacing:15) {
+            CardArt(color:.studioPink,capacity:"SD",height:72).frame(width:80)
+            TransferArrow()
+            Image(nsImage:Self.disk).renderingMode(.original).resizable()
+                .interpolation(.high).scaledToFit().frame(width:80,height:80)
+        }
+        .frame(height:72)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct StudioMark: View {
     let image: NSImage?
     let title: String
@@ -357,15 +376,90 @@ extension Lane {
     }
 }
 
+// Copper-style raster bars, inspired by Amiga decrunchers. Smooth movement
+// rather than rapid flashing. The small bottom line is the actual job progress.
+// This drawing has no influence on the decompressor or the transfer engine.
+private struct AmigaDecrunch: View {
+    let fraction: Double
+    let compact: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scene
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval:1.0/50.0, paused:reduced || scene != .active)) { tick in
+            let time = reduced ? 0.0 : tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:120)
+            Canvas { ctx, size in
+                let pad: CGFloat = compact ? 3 : 5
+                let lineHeight: CGFloat = compact ? 2 : 3
+                let width = max(0,size.width-2*pad)
+                let height = max(0,size.height-2*pad-lineHeight-2)
+                guard width > 1, height > 2 else { return }
+                let screen = CGRect(x:pad,y:pad,width:width,height:height)
+                ctx.fill(Path(screen),with:.color(Color(red:0.065,green:0.075,blue:0.13)))
+                // Subtle scanlines remain visible even with Reduce Motion enabled.
+                for y in stride(from:pad+1,to:screen.maxY,by:2.0) {
+                    ctx.fill(Path(CGRect(x:pad,y:y,width:width,height:1)),with:.color(.white.opacity(0.055)))
+                }
+                let band = max(1.0,height/8.5)
+                for i in 0..<7 {
+                    let wave = 0.5+0.5*sin(time*6.75+Double(i)*0.67)
+                    let y = pad + (height-band)*wave
+                    let frame = CGRect(x:pad,y:y,width:width,height:band)
+                    let color = spectrumInk[(i+2)%spectrumInk.count]
+                    ctx.fill(Path(frame),with:.linearGradient(Gradient(colors:[color.opacity(0.17),color.opacity(0.88),color.opacity(0.23)]),startPoint:CGPoint(x:pad,y:y),endPoint:CGPoint(x:pad,y:y+band)))
+                }
+                // Actual overall progress, unchanged from the usual 100 blocks.
+                let y = size.height-pad-lineHeight
+                let track = CGRect(x:pad,y:y,width:width,height:lineHeight)
+                ctx.fill(Path(track),with:.color(.white.opacity(0.16)))
+                let value = fraction.isFinite ? min(1,max(0,fraction)) : 0
+                ctx.fill(Path(CGRect(x:pad,y:y,width:width*value,height:lineHeight)),with:.color(.studioMint))
+            }
+            .overlay(alignment:.trailing) {
+                Text(verbatim:"DECRUNCH")
+                    .font(.system(size:compact ? 8 : 10,weight:.heavy,design:.monospaced))
+                    .tracking(compact ? 0.8 : 1.3)
+                    .foregroundStyle(Color.white.opacity(0.94))
+                    .padding(.horizontal,compact ? 6 : 9).padding(.vertical,compact ? 2 : 3)
+                    .background(Color.studioInk.opacity(0.93),in:RoundedRectangle(cornerRadius:3))
+                    .padding(.trailing,compact ? 7 : 10)
+                    .padding(.bottom,compact ? 4 : 5)
+                    .accessibilityHidden(true)
+            }
+        }
+        .background(Color.studioInk,in:RoundedRectangle(cornerRadius:compact ? 5 : 7))
+        .clipShape(RoundedRectangle(cornerRadius:compact ? 5 : 7))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct SpectrumBlocks: View {
     let lane: Lane?
     let compact: Bool
-    var body: some View {
+    var review: SourceReview? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @ViewBuilder var body: some View {
+        if let review, review.decrunching {
+            AmigaDecrunch(fraction:review.fraction,compact:compact)
+        } else if let lane, lane.decrunching {
+            AmigaDecrunch(fraction:lane.fraction,compact:compact)
+        } else if review == nil, lane?.copyMotionActive == true,
+                  !reduceMotion, scenePhase == .active {
+            TimelineView(.animation(minimumInterval:1.0/24.0,paused:false)) { tick in
+                blocks(time:tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:120))
+            }
+        } else {
+            blocks(time:nil)
+        }
+    }
+    private func blocks(time:Double?) -> some View {
         let preflightFailure = lane?.failedBeforeTransfer == true
-        let count = preflightFailure ? 0 : max(0,min(100,lane?.pct ?? 0))
-        let complete = lane?.good == true
+        let count = preflightFailure ? 0 : max(0,min(100,review?.pct ?? lane?.pct ?? 0))
+        let complete = review?.good ?? (lane?.good == true)
         let unchecked = lane?.unverifiedResult == true
-        let stopped = !preflightFailure && (lane?.state == "error" || lane?.state == "cancelled")
+        let stopped = !preflightFailure && (["error","cancelled"].contains(review?.state ?? lane?.state ?? ""))
         return Canvas { ctx,size in
             let gap: CGFloat = compact ? 1 : 2
             let gutter: CGFloat = compact ? 2 : 5
@@ -384,15 +478,55 @@ struct SpectrumBlocks: View {
                 } else if stopped && n == count { color = .red }
                 else { color = Color(red:0.115,green:0.16,blue:0.24) }
                 ctx.fill(shape,with:.color(color))
-                let bright = n<count ? 0.50 : 0.10
+                // A gentle moving highlight travels only over confirmed progress.
+                // Keep original Spectrum colours and unfilled blocks untouched.
+                let pulse:Double
+                if let time, n<count {
+                    let wave=0.5+0.5*cos(Double(n)*0.43-time*4.8)
+                    pulse=pow(wave,6)
+                    ctx.fill(shape,with:.color(.white.opacity(pulse*0.24)))
+                } else {pulse=0}
+                let bright = n<count ? 0.50+pulse*0.20 : 0.10
                 let inset:CGFloat = compact ? 0.4 : 1
                 ctx.fill(Path(CGRect(x:x+inset,y:y+1,width:width-inset*2,height:1)),with:.color(.white.opacity(bright)))
                 ctx.fill(Path(CGRect(x:x+inset,y:frame.maxY-2,width:width-inset*2,height:1)),with:.color(.black.opacity(0.32)))
-                if n == count && lane?.active == true && (lane?.fraction ?? -1) >= 0 {
+                if n == count && (review?.active ?? (lane?.active == true)) && (review?.fraction ?? lane?.fraction ?? -1) >= 0 {
                     ctx.stroke(shape,with:.color(.white.opacity(0.85)),lineWidth:1)
                 }
             }
         }.padding(compact ? 4 : 6).background(Color.studioInk,in:RoundedRectangle(cornerRadius:compact ? 5 : 7))
+    }
+}
+
+// Scroll the five original Spectrum bands horizontally. Only this
+// three-point-high Canvas redraws; stage labels and measured progress
+// do not animate or depend on the clock.
+private struct StageRainbow:View {
+    let moving:Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var running:Bool {moving && !reduceMotion && scenePhase == .active}
+    var body:some View {
+        TimelineView(.animation(minimumInterval:1.0/30.0,paused:!running)) { tick in
+            let phase=running ? StageRainbowMotion.phase(at:tick.date.timeIntervalSinceReferenceDate):0
+            Canvas {context,size in
+                guard size.width>0,size.height>0 else{return}
+                let band=size.width/5
+                let offset=size.width*CGFloat(phase)
+                // Two adjacent copies form an unbroken periodic colour strip.
+                for i in -5..<5 {
+                    let left=CGFloat(i)*band+offset
+                    let right=left+band
+                    let x0=max(0,left),x1=min(size.width,right)
+                    if x1>x0 {
+                        let color=spectrumInk[(i%5+5)%5]
+                        context.fill(Path(CGRect(x:x0,y:0,width:x1-x0,height:size.height)),
+                                     with:.color(color))
+                    }
+                }
+            }
+        }.frame(height:3).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -446,9 +580,11 @@ struct SpectrumStages: View {
         .background(current ? Color.studioInk : adjustable ? ink.opacity(0.12) : .secondary.opacity(0.085))
         .overlay(alignment:.bottom) {
             if current {
-                HStack(spacing:0) {
-                    ForEach(0..<5,id:\.self) { i in Rectangle().fill(failed ? Color.red : spectrumInk[i]) }
-                }.frame(height:3)
+                if failed {
+                    Rectangle().fill(Color.red).frame(height:3)
+                } else {
+                    StageRainbow(moving:lane.stageRainbowActive(index:index,displayedStep:step) && !skipped)
+                }
             } else {
                 Rectangle().fill(stripe.opacity(done ? 0.88 : 0.30)).frame(height:2)
             }

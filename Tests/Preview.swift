@@ -19,19 +19,31 @@ import SwiftUI
         model.eraseMode = options.contains("quick") ? .quick : .full
         model.verification = options.contains("data") ? .data : options.contains("off") ? .off : .full
         model.compressBackup = !options.contains("raw")
-        let destination=URL(fileURLWithPath:"/Users/demo/MiSTer-2026-12-10.img"+(model.compressBackup ? ".gz" : ""))
-        model.source=URL(fileURLWithPath:"/Users/demo/MiSTer-SD-Masters/MiSTer-2026-11-23",isDirectory:true)
+        let destination=URL(fileURLWithPath:"/Users/example/MiSTer-2026-12-10.img"+(model.compressBackup ? ".gz" : ""))
+        model.source=URL(fileURLWithPath:"/Users/example/MiSTer-SD-Masters/MiSTer-2026-11-23",isDirectory:true)
         let labels=["SDXC 01","SDXC 02","SDXC 03","SDXC 04","SDXC 05","SDXC 06","SDXC 07","SDXC 08"]
         let capacities=["128 GB","128 GB","256 GB","64 GB"]
         let phases=["Cartão preparado e ejetado","A verificar o cartão","A copiar a MiSTer","A formatar o cartão completo"]
         let speeds=[0.0,42.8,34.9,38.2], fractions=[1.0,0.87,0.64,0.291]
         if options.contains("image") {
             model.format = .image
-            model.source = URL(fileURLWithPath:"/Users/demo/MiSTer-Backup.img.xz")
+            model.source = URL(fileURLWithPath:"/Users/example/MiSTer-Backup.img.xz")
         }
         if options.contains("fusion") {
             model.format = .fusion
-            model.source = URL(fileURLWithPath:"/demo/mr-fusion-v2.10.img.zip")
+            // Only these explicit fixture flags simulate release notices. No network access.
+            if options.contains("unchecked") {
+                model.fusionStatus = nil
+            } else if options.contains("new-release") {
+                model.fusionStatus = FusionReleaseStatus(newerTag:"v2.11",archive:.unchanged,latestKnown:true)
+            } else if options.contains("replaced") {
+                model.fusionStatus = FusionReleaseStatus(newerTag:nil,archive:.republished,latestKnown:true)
+            } else if options.contains("offline") {
+                model.fusionStatus = FusionReleaseStatus.compare(latest:nil,pinned:nil)
+            } else {
+                model.fusionStatus = FusionReleaseStatus(newerTag:nil,archive:.unchanged,latestKnown:true)
+            }
+            model.source = options.contains("no-zip") ? nil : URL(fileURLWithPath:"/demo/mr-fusion-v2.10.img.zip")
         }
         model.cached = !empty && !idle
         let count=empty ? 0 : (multi ? (options.contains("eight") ? 8 : 4) : 1)
@@ -214,6 +226,32 @@ import SwiftUI
                 """
                 if reading { model.log += "\n10:19:36   [disk8]  A sincronizar · 8,8 GB\n10:19:49   [disk8]  A verificar o cartão · 27 541 ficheiros" }
             }
+        }
+        // A real extraction-phase fixture; this renderer never opens a real archive or card.
+        if options.contains("decrunch") {
+            model.cached=false
+            if model.format == .mister {
+                model.source=URL(fileURLWithPath:"/demo/MiSTer-Master.tar.gz")
+            }
+            for id in Array(model.lanes.keys) {
+                guard var sample=model.lanes[id] else { continue }
+                sample.state="working"
+                sample.end=nil
+                sample.start=Date().addingTimeInterval(-17)
+                sample.phase = options.contains("decrunch-finished") ? "A verificar os ficheiros" : model.format == .mister ? "A extrair a cópia" : "A descomprimir a imagem"
+                sample.fraction=0.057
+                sample.detail=model.format == .mister ? "games/Amiga/Workbench.adf" : "69,2 MB"
+                sample.speed=0
+                sample.eta=nil
+                sample.readbackStage=""
+                sample.cancelling=options.contains("decrunch-cancelled")
+                model.lanes[id]=sample
+            }
+            model.log="""
+            08:15:00   [disk8]  A confirmar os destinos · A verificar a identidade dos cartões.
+            08:15:01   [disk8]  A validar o arquivo · MiSTer-Master.tar.gz
+            08:15:05   [disk8]  A extrair a cópia · games/Amiga/Workbench.adf
+            """
         }
         for id in Array(model.lanes.keys) {
             guard var item=model.lanes[id], item.supportsReadback, item.active, item.readbackStage.isEmpty else { continue }

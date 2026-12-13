@@ -28,7 +28,125 @@ struct ModelChecks {
                bus: "USB", reader: "USB Card Reader", used: "0 MB", detail: "exFAT")
     }
 
-    static func main() throws {
+    private static func checkFusionReleases() throws {
+        typealias Status = FusionReleaseStatus
+        typealias Release = Status.Release
+        let raw = """
+        {"tag_name":"v2.10","draft":false,"prerelease":false,"assets":[{
+        "name":"mr-fusion-v2.10.img.zip","id":254490209,"digest":null,"state":"uploaded",
+        "browser_download_url":"https://github.com/MiSTer-devel/mr-fusion/releases/download/v2.10/mr-fusion-v2.10.img.zip",
+        "size":105940094,"updated_at":"2025-05-14T06:10:35Z"}]}
+        """
+        func decode(_ text:String) throws -> Release {
+            try JSONDecoder().decode(Release.self, from:Data(text.utf8))
+        }
+        let original = try decode(raw)
+        func report(_ before:String, _ after:String) throws -> Status {
+            let release = try decode(raw.replacingOccurrences(of:before,with:after))
+            return Status.compare(latest:release,pinned:original)
+        }
+        func archive(_ before:String, _ after:String) throws -> Status.Archive {
+            let pinned = try decode(raw.replacingOccurrences(of:before,with:after))
+            return Status.compare(latest:original,pinned:pinned).archive
+        }
+        let initial = Status.compare(latest:original,pinned:original)
+        check(initial.latestKnown && initial.newerTag == nil && initial.archive == .unchanged, "Original asset with null digest")
+        check(initial.isLatest, "Show latest badge for confirmed release")
+        check(try !report("v2.10","v2.11").isLatest, "Hide badge for upgrade")
+        check(!Status.compare(latest:nil,pinned:original).isLatest, "No badge without latest release")
+        check(!Status.compare(latest:original,pinned:nil).isLatest, "No badge without asset information")
+        let replacement = try decode(raw.replacingOccurrences(of:"254490209",with:"254490210"))
+        check(!Status.compare(latest:original,pinned:replacement).isLatest, "No badge after republishing")
+        check(try archive("null", "\"sha256:\(FusionImage.archiveSHA)\"") == .unchanged,"Matching digest")
+        check(try archive("null", "\"sha256:bad\"") == .republished, "Digest changed")
+        check(try archive("254490209","254490210") == .republished, "Same name and size, different asset ID")
+        check(try archive("105940094","105940090") == .republished, "Resized asset")
+        check(try archive("06:10:35","06:10:36") == .republished, "Timestamp changed")
+        check(try archive("uploaded","starter") == .missing, "Upload incomplete")
+        check(try archive("github.com","example.com") == .missing, "Unexpected download host")
+        check(try archive("mr-fusion-v2.10.img.zip","other.img.zip") == .missing, "Missing approved ZIP")
+        check(try report("v2.10","v2.11").newerTag == "v2.11", "Version increase")
+        check(try report("v2.10","v2.10.1").newerTag == "v2.10.1", "Patch release")
+        check(try report("v2.10","v3.0").newerTag == "v3.0","Major release")
+        check(try report("v2.10","v2.9").newerTag == nil, "Numeric comparison")
+        check(try !report("v2.10","v2.10.0-rc.1").latestKnown,"Unexpected tag")
+        let beta = try decode(raw.replacingOccurrences(of:"v2.10",with:"v3.0").replacingOccurrences(of:"false",with:"true"))
+        check(Status.compare(latest:beta,pinned:original).newerTag == nil,"Draft or prerelease")
+        check((try? decode("{}")) == nil, "Invalid API response")
+        check(Status.compare(latest:nil,pinned:nil).archive == .unknown, "Offline cannot report current")
+        check(Status.compare(latest:original,pinned:nil,removed:true).archive == .missing, "404 status")
+        let fresh = try decode(raw.replacingOccurrences(of:"v2.10",with:"v2.11"))
+        let replaced = try decode(raw.replacingOccurrences(of:"254490209",with:"254490211"))
+        let both = Status.compare(latest:fresh,pinned:replaced)
+        check(both.newerTag == "v2.11" && both.archive == .republished,"Upgrade and replacement can coexist")
+        check(Status.compare(latest:fresh,pinned:nil).newerTag == "v2.11","Keep news if second lookup fails")
+        check(FusionImage.origin.absoluteString == original.assets[0].browser_download_url,"Pin unchanged")
+    }
+
+    // Hold responses until after a mode change to exercise cancellation without a network.
+    private static func checkFusionLifecycle() async throws {
+        typealias Status = FusionReleaseStatus
+        let latest = Status(newerTag:nil,archive:.unchanged,latestKnown:true)
+        var pending: [CheckedContinuation<Status, Error>] = []
+        var calls = 0
+        let model = StudioModel(history:HistoryStore(), fusionQuery:{
+            calls += 1
+            return try await withCheckedThrowingContinuation { pending.append($0) }
+        })
+        func wait(_ ready: () -> Bool) async throws {
+            for _ in 0..<200 {
+                if ready() { return }
+                try await Task.sleep(for:.milliseconds(5))
+            }
+            fatalError("Timed out waiting for the simulated release query")
+        }
+        model.checkFusionRelease()
+        check(!model.checkingFusion && calls == 0, "No unrelated lookup")
+        model.switchFormat(.fusion)
+        let source = model.source
+        model.checkFusionRelease()
+        try await wait { pending.count == 1 }
+        check(calls == 1 && model.checkingFusion, "One request per selection")
+        pending.removeFirst().resume(returning:latest)
+        try await wait { !model.checkingFusion }
+        check(model.fusionStatus == latest && model.source == source, "Advisory result only")
+        model.switchMode(.backup)
+        model.checkFusionRelease()
+        check(!model.checkingFusion && model.fusionStatus == nil, "Backup clears the badge")
+        model.switchMode(.single)
+        check(model.fusionStatus == nil && !model.checkingFusion && calls == 1, "No stale result on return")
+        model.checkFusionRelease()
+        try await wait { pending.count == 1 }
+        pending.removeFirst().resume(returning:latest)
+        try await wait { !model.checkingFusion }
+        model.checkFusionRelease()
+        check(model.fusionStatus == nil && model.checkingFusion, "Retry clears the previous result immediately")
+        try await wait { pending.count == 1 }
+        model.switchMode(.clone)
+        model.checkFusionRelease()
+        check(model.fusionStatus == nil && !model.checkingFusion, "Clone cancels lookup")
+        model.switchMode(.single)
+        model.checkFusionRelease()
+        try await wait { pending.count == 2 }
+        pending.removeFirst().resume(returning:latest)
+        try await Task.sleep(for:.milliseconds(20))
+        check(model.checkingFusion && model.fusionStatus == nil, "Ignore a late reply during a fresh lookup")
+        pending.removeFirst().resume(throwing:URLError(.notConnectedToInternet))
+        try await wait { !model.checkingFusion }
+        check(model.fusionStatus?.archive == .unknown && model.fusionStatus?.isLatest == false, "Offline hides green badge")
+        check(model.source == source && calls == 4 && !model.busy, "No implicit download or write")
+        model.checkFusionRelease()
+        try await wait { pending.count == 1 }
+        model.switchFormat(.image)
+        pending.removeFirst().resume(returning:latest)
+        try await Task.sleep(for:.milliseconds(20))
+        check(!model.checkingFusion && model.fusionStatus == nil && model.format == .image, "Ignore late status on another source")
+        model.shutdown()
+    }
+
+    static func main() async throws {
+        try checkFusionReleases()
+        try await checkFusionLifecycle()
         // No start(), refresh(), approve() or verify(). All events are simulated in memory.
         check(StudioModel.deviceAccessDenied("[Errno 1] Operation not permitted: '/dev/rdisk8'"),"Raw SD access denied")
         check(StudioModel.deviceAccessDenied("[Errno 13] Permission denied: '/dev/disk17'"),"SD access denied")
@@ -36,6 +154,58 @@ struct ModelChecks {
         check(!StudioModel.deviceAccessDenied("[Errno 5] Input/output error: '/dev/rdisk8'"),"I/O failure")
         let model = StudioModel()
         let a = card(2), b = card(10), next = card(2, replacement: true)
+        var sourceCheck = SourceReview(job:"source-job",source:URL(fileURLWithPath:"/demo/source.tar.gz"),format:.mister)
+        check(!sourceCheck.apply(StudioEvent(kind:"sourceProgress",job:"stale",phase:"A extrair a cópia")),"Ignore stale source progress")
+        check(!sourceCheck.apply(StudioEvent(kind:"sourceProgress",job:"source-job",cid:a.id,phase:"A extrair a cópia")),"Reject device events on source-only job")
+        check(sourceCheck.apply(StudioEvent(kind:"sourceProgress",job:"source-job",phase:"A extrair a cópia",fraction:0.31)) && sourceCheck.decrunching && sourceCheck.pct==31,"Source-only TAR.GZ decrunch uses real progress")
+        sourceCheck.detailKey="partition-layout.txt"
+        check(sourceCheck.displayDetail.isEmpty && sourceCheck.detailKey=="partition-layout.txt","Keep extraction filename only in raw detail")
+        sourceCheck.phaseKey="A verificar os ficheiros"
+        check(sourceCheck.displayDetail=="partition-layout.txt","Do not suppress other phases")
+        sourceCheck.phaseKey="A extrair a cópia"
+        check(sourceCheck.apply(StudioEvent(kind:"sourceProgress",job:"source-job",phase:"A verificar os ficheiros",fraction:0.65)) && sourceCheck.detailKey.isEmpty,"No stale filename when extraction ends")
+        sourceCheck.phaseKey="A extrair a cópia"
+        model.sourceReview=sourceCheck
+        check(model.busy && !model.canScanReaders && !model.canStart && !model.canVerifySource,"Source-only verification blocks device activity")
+        sourceCheck.cancelling=true
+        check(!sourceCheck.decrunching,"Source-only cancel stops animation")
+        check(sourceCheck.apply(StudioEvent(kind:"sourceCancelled",job:"source-job")) && !sourceCheck.active && !sourceCheck.good,"Source-only cancel never creates a verified state")
+        check(!sourceCheck.apply(StudioEvent(kind:"sourceVerified",job:"source-job")),"Ignore success after source cancellation")
+        model.sourceReview=nil
+        var crunch = Lane(card:a,write:true,state:"working")
+        crunch.phase = "A extrair a cópia"
+        check(crunch.decrunching,"TAR.GZ/ZIP extraction activates decrunch")
+        crunch.detailKey="partition-layout.txt"
+        check(crunch.displayDetail.isEmpty && crunch.detailKey=="partition-layout.txt","Hide routine file name in card progress")
+        crunch.state="error"
+        check(crunch.displayDetail=="partition-layout.txt","Keep error details visible")
+        crunch.state="working"
+        crunch.phase = "A descomprimir a imagem"
+        check(crunch.decrunching,"Compressed image activates decrunch")
+        crunch.cancelling = true
+        check(!crunch.decrunching,"Cancel stops decrunch")
+        crunch.cancelling = false
+        for phase in ["A validar o arquivo","A analisar a origem","Origem verificada","Origem em memória","Imagem verificada","A gravar a imagem","A copiar a MiSTer","A verificar o cartão"] {
+            crunch.phase=phase
+            check(!crunch.decrunching,"No decrunch during "+phase)
+        }
+        crunch.phase = "A extrair a cópia"
+        for state in ["idle","done","error","cancelled","verified"] {
+            crunch.state=state
+            check(!crunch.decrunching,"No decrunch in "+state)
+        }
+        crunch.state="working"
+        crunch.backup=true
+        check(!crunch.decrunching,"No decrunch in backup")
+        crunch.backup=false
+        crunch.fullFormat=true
+        check(!crunch.decrunching,"No decrunch in format")
+        crunch.fullFormat=false
+        crunch.accessTest=true
+        check(!crunch.decrunching,"No decrunch during access test")
+        crunch.accessTest=false
+        crunch.cloneSource=b
+        check(!crunch.decrunching,"No decrunch in clone")
         model.source = URL(fileURLWithPath: "/demo/MiSTer-Production/content", isDirectory: true)
         check(model.masterName == "MiSTer-Production", "Use the parent name for content")
         check(model.mode == .single && !model.busy, "Default to a single card")
@@ -58,11 +228,22 @@ struct ModelChecks {
         model.updateCards([a,b])
         model.chooseDestination(a.id)
         check(model.primary?.state == "idle" && model.readAccess == nil, "A reinserted card needs a fresh probe")
+        var reviewOld = Lane(card:a,batch:"old-review",state:"verified")
+        reviewOld.receipt = "old-engine-receipt"
+        model.lanes[a.id] = reviewOld
+        model.filter = a.id
+        model.updateCards([a,b])
+        check(model.primary?.receipt == reviewOld.receipt, "Keep an uninterrupted review")
+        model.updateCards([b])
+        check(model.lanes[a.id] == nil && model.filter.isEmpty, "Remove a detached card's review and filter")
+        model.updateCards([a,b])
+        model.chooseDestination(a.id)
+        check(model.primary?.state == "idle" && model.primary?.receipt == "", "Same-ID reinsertion does not reuse a source receipt")
         model.filter = a.id
         model.switchMode(.multi)
         check(model.mode == .multi && model.filter.isEmpty, "Reset log filtering on mode change")
         check(model.singleID.isEmpty && model.checked.isEmpty && model.chosen.isEmpty, "Never infer multi-card consent")
-        check(StudioModel().mode == .multi, "Remember mode in the isolated test preferences")
+        check(StudioModel().mode == .single, "V3 always starts in Single Card")
         model.toggle(b)
         model.toggle(a)
         check(model.chosen == [a, b], "Return checked destinations in display order")
@@ -150,6 +331,9 @@ struct ModelChecks {
         var missingReceipt = live
         missingReceipt.completeReadback(nil)
         check(missingReceipt.verification == .off && !missingReceipt.readbackEnabled,"Never count an incomplete receipt")
+        var noReceipt = Lane(card:a,write:true,state:"working")
+        noReceipt.completeReadback(nil)
+        check(noReceipt.verification == .off && !noReceipt.readbackEnabled,"No live events and no final receipt cannot verify a transfer")
         check(live.applyReadback("verify",enabled:true) && live.canAdjustReadback && live.step == 5,"Allow stopping only the post-copy pass")
         check(!live.applyReadback("copy",enabled:false),"No return to copy from verification")
         check(live.applyReadback("closed",enabled:false) && live.readbackStopped && !live.canAdjustReadback,"Interrupted verification is terminal")
@@ -180,10 +364,35 @@ struct ModelChecks {
         let data = Data(#"{"kind":"done","job":"X","cid":"C","bytes":8807035218,"fraction":1}"#.utf8)
         let event = try JSONDecoder().decode(StudioEvent.self, from: data)
         check(event.job == "X" && event.cid == "C" && event.bytes == 8_807_035_218, "Decode 64-bit completion totals")
-        check(StudioLanguage.resolve("auto",["it-IT","fr-FR"]) == "fr","macOS fallback order")
+        check(StudioLanguage.resolve("auto",["zz-ZZ","fr-FR"]) == "fr","macOS fallback order")
         check(StudioLanguage.resolve("auto",["pt-PT"]) == "pt","Portuguese macOS")
         check(StudioLanguage.resolve("auto",["zh-CN"]) == "en","Unsupported system language")
-        for code in StudioLanguage.supported {
+        check(StudioLanguage.supported.count == 14 && Set(StudioLanguage.supported).count == 14, "Unique languages")
+        check(StudioLanguage.names.count == StudioLanguage.supported.count, "Menu labels")
+        check(StudioLanguage.resolve("auto",["it-IT","fr-FR"]) == "it", "Prefer Italian")
+        check(StudioLanguage.resolve("auto",["no-NO"]) == "nb", "Bokmål (website)")
+        check(StudioLanguage.resolve("auto",["nb_NO"]) == "nb", "Bokmål (macOS)")
+        check(StudioLanguage.resolve("auto",["de-CH"]) == "de", "Regional German")
+        check(StudioLanguage.resolve("fr",["de-CH"]) == "fr", "Manual overrides system")
+        check(StudioLanguage.resolve("auto",["fil-PH","es-AR"]) == "es", "Filipino is not Finnish")
+        check(StudioLanguage.resolve("auto",["ko-KR"]) == "ko", "Korean")
+        check(StudioLanguage.resolve("auto",["ja-JP"]) == "ja", "Japanese")
+        for language in StudioLanguage.supported {
+            StudioLanguage.overrideForTests = language
+            check(StudioLanguage.resolve(language, ["en"]) == language, "Preference "+language)
+            check(StudioLanguage.resolve("auto", [language]) == language, "System "+language)
+            check(StudioMode.clone.name == L("Clonar e expandir"), "Clone & Expand mode "+language)
+            if language == "en" { check(StudioMode.clone.name == "Clone & Expand", "English title") }
+            let actions = ["Apagar e instalar","Apagar e clonar","Apagar e formatar"].map { L($0) }
+            check(Set(actions).count == 3 && actions.allSatisfy { !$0.isEmpty }, "Distinct warnings "+language)
+            check(Set(StudioMode.allCases.map { $0.name }).count == 4, "Distinct modes "+language)
+            check(E("12 de 22 ficheiros · 8,8 GB de 12 GB").contains("8" + StudioLanguage.decimalSeparator + "8 GB"), "Units "+language)
+            if language != "pt" {
+                check(!E("12 de 22 ficheiros · faltam cerca de 5 s").contains("ficheiros"),"Progress "+language)
+                check(L("Apagar e clonar") != "Apagar e clonar", "Erase warning "+language)
+            }
+        }
+        for code in ["pt","en","es","fr"] {
             StudioLanguage.overrideForTests=code
             check(L("Um cartão") == ["pt":"Um cartão","en":"Single Card","es":"Una tarjeta","fr":"Une carte"][code],"Single card mode "+code)
             check(L("Vários cartões") == ["pt":"Vários cartões","en":"Multi Card","es":"Varias tarjetas","fr":"Plusieurs cartes"][code],"Multi card mode "+code)
@@ -202,7 +411,7 @@ struct ModelChecks {
             row.fraction=0.51
             check(row.step==3,"Stage remains stable in "+code)
         }
-        for code in StudioLanguage.supported {
+        for code in ["pt","en","es","fr"] {
             StudioLanguage.overrideForTests = code
             check(StudioMode.backup.name == ["pt":"Backup","en":"Backup","fr":"Sauvegarde","es":"Copia"][code],"Localized backup mode")
             check(L("A ler o cartão") != "A ler o cartão" || code=="pt","Read stage "+code)
@@ -242,7 +451,7 @@ struct ModelChecks {
         check(isolated.chosen.isEmpty, "Multi mode never adopts the single selection")
         isolated.switchMode(.single)
         check(isolated.chosen == [a], "Returning to Single Card restores the only target")
-        check(StudioLanguage.all.values.allSatisfy{$0.count == 3 && !$0.contains("")},"All keys have three translations")
+        check(StudioLanguage.all.values.allSatisfy{$0.count == StudioLanguage.supported.count - 1 && !$0.contains("")},"Every key covers all languages")
         for (key,translations) in StudioLanguage.all {
             let placeholders=key.components(separatedBy:"%@").count
             precondition(translations.allSatisfy{$0.components(separatedBy:"%@").count==placeholders},key)

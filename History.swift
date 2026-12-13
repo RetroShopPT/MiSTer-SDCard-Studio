@@ -64,7 +64,7 @@ final class HistoryStore: NSObject, ObservableObject {
     override convenience init() {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        self.init(file: folder.appendingPathComponent("MiSTer SDCard Studio Production/production.jsonl"))
+        self.init(file: folder.appendingPathComponent("MiSTer SDCard Studio V3/production.jsonl"))
     }
 
     // Injectable for the standalone checks. Reading a new history does not create any files.
@@ -168,8 +168,7 @@ struct HistoryView: View {
     @State private var exportError: String?
 
     private var historyLocale: Locale {
-        let codes = ["pt": "pt_PT", "en": "en_GB", "es": "es_ES", "fr": "fr_FR"]
-        return Locale(identifier: codes[StudioLanguage.code] ?? "pt_PT")
+        StudioLanguage.locale
     }
 
     private var pink: Color { scheme == .dark ? Color(red: 1, green: 0.45, blue: 0.69) : Color(red: 0.74, green: 0.06, blue: 0.34) }

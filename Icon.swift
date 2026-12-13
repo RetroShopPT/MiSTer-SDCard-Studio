@@ -1,8 +1,20 @@
-// Standalone icon renderer, run at build time on the Mac.
+// Native Studio V2/V3 app icons. Original MiSTer SVG replaces the SD contacts.
+// Build-time only; no runtime dependency or change to the engines.
 import Foundation
+import AppKit
+import CoreText
 import CoreGraphics
 import ImageIO
 
+let args = CommandLine.arguments
+precondition(args.count == 4 && ["V2", "V3"].contains(args[2]),
+             "Usage: VersionIcon output.iconset V2|V3 MiSTer.svg")
+let version = args[2]
+let logoURL = URL(fileURLWithPath: args[3])
+guard let logo = NSImage(contentsOf: logoURL) else { fatalError("Original MiSTer logo missing") }
+var logoBounds = CGRect(origin: .zero, size: logo.size)
+guard let logoBitmap = logo.cgImage(forProposedRect: &logoBounds, context: nil, hints: nil)
+else { fatalError("Cannot render original MiSTer SVG") }
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 func ink(_ n: Int, _ a: CGFloat = 1) -> CGColor {
     let v = [CGFloat((n >> 16) & 255)/255, CGFloat((n >> 8) & 255)/255, CGFloat(n & 255)/255, a]
@@ -60,12 +72,18 @@ func render(_ px: Int, _ output: URL) {
     shadow(sd, 15, 26)
     shade(sd, 0xfcfcff, 0xb3bacb)
     edge(sd, ink(0xffffff, 0.6))
-    for j in 0..<5 {
-        let x = 307 + CGFloat(j)*64
-        let h: CGFloat = (j == 1 || j == 3) ? 104 : 91
-        fill(box(x, 227, 46, 118, 9), ink(0x282936))
-        shade(box(x+6, 235, 34, h, 5), 0xf2ab50, 0xffe5a6)
-    }
+    // The card's clipped upper-right corner is kept clear. Use the real
+    // SVG's aspect ratio and original artwork, not a redrawn wordmark.
+    let logoWidth: CGFloat = px <= 32 ? 348 : 350
+    let logoHeight = logoWidth * CGFloat(logoBitmap.height) / CGFloat(logoBitmap.width)
+    let logoRect = CGRect(x: 306, y: 291 - logoHeight / 2,
+                          width: logoWidth, height: logoHeight)
+    c.saveGState()
+    c.interpolationQuality = .high
+    c.translateBy(x: logoRect.minX, y: logoRect.maxY)
+    c.scaleBy(x: 1, y: -1)
+    c.draw(logoBitmap, in: CGRect(origin: .zero, size: logoRect.size))
+    c.restoreGState()
     let panel = box(303, 385, 418, 391, 29)
     shade(panel, 0x151924, 0x2c3341)
     edge(panel, ink(0x070a12), 4)
@@ -80,12 +98,49 @@ func render(_ px: Int, _ output: URL) {
     c.move(to: CGPoint(x: 512, y: 456)); c.addLine(to: CGPoint(x: 512, y: 608)); c.strokePath()
     c.move(to: CGPoint(x: 424, y: 539)); c.addLine(to: CGPoint(x: 512, y: 624))
     c.addLine(to: CGPoint(x: 600, y: 539)); c.strokePath()
+    // Distinguish V2 and V3 in Finder and the Dock. At the smallest
+    // resolutions, keep the numeral large and retain the colour identity.
+    let tiny = px <= 32
+    let badgeRect = tiny ? CGRect(x:544,y:591,width:352,height:288)
+                         : CGRect(x:550,y:683,width:326,height:194)
+    let badge = box(badgeRect.minX,badgeRect.minY,badgeRect.width,badgeRect.height,
+                    tiny ? 84:54)
+    let light = version == "V2" ? 0xe94c8c : 0x23afa6
+    let face = version == "V2" ? 0xb51b59 : 0x106d72
+    let dark = version == "V2" ? 0x641338 : 0x0b424b
+    c.saveGState()
+    c.setShadow(offset: CGSize(width: 0, height: -10), blur: 16,
+                color: ink(0x000000,0.65))
+    fill(badge,ink(face))
+    c.restoreGState()
+    c.saveGState()
+    c.addPath(badge); c.clip()
+    let badgeGradient = CGGradient(colorsSpace:rgb,
+        colors:[ink(light),ink(face),ink(dark)] as CFArray, locations:[0,0.48,1])!
+    c.drawLinearGradient(badgeGradient,
+                         start:CGPoint(x:badgeRect.midX,y:badgeRect.minY),
+                         end:CGPoint(x:badgeRect.midX,y:badgeRect.maxY),options:[])
+    c.restoreGState()
+    edge(badge, ink(0xffffff,0.90), tiny ? 14:7)
+    let label = tiny ? String(version.suffix(1)) : version
+    let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString,tiny ? 236:154,nil)
+    let attrs = [kCTFontAttributeName:font,kCTForegroundColorAttributeName:ink(0xffffff)] as CFDictionary
+    let line = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil,label as CFString,attrs)!)
+    let bounds = CTLineGetBoundsWithOptions(line,.useGlyphPathBounds)
+    c.saveGState()
+    c.translateBy(x:badgeRect.midX,y:badgeRect.midY)
+    c.scaleBy(x:1,y:-1)
+    c.textMatrix = .identity
+    c.textPosition = CGPoint(x:-bounds.midX,y:-bounds.midY)
+    CTLineDraw(line,c)
+    c.restoreGState()
     let dest = CGImageDestinationCreateWithURL(output as CFURL, "public.png" as CFString, 1, nil)!
     CGImageDestinationAddImage(dest, c.makeImage()!, nil)
     precondition(CGImageDestinationFinalize(dest), "Cannot save the application icon.")
 }
 
-let dir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let dir = URL(fileURLWithPath: args[1], isDirectory: true)
+try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 for size in [16,32,128,256,512] {
     for factor in [1,2] {
         let suffix = factor == 1 ? "" : "@2x"

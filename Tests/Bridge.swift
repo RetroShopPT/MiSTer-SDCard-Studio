@@ -33,7 +33,10 @@ final class UserDefaults {
         let file=FileManager.default.temporaryDirectory.appendingPathComponent("Sim-\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at:file) }
         StudioLanguage.overrideForTests="en"
-        let model=StudioModel(history:HistoryStore(file:file))
+        let technicalLog=FileManager.default.temporaryDirectory.appendingPathComponent("Sim-log-\(UUID().uuidString).log")
+        try Data().write(to:technicalLog,options:.withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at:technicalLog) }
+        let model=StudioModel(history:HistoryStore(file:file),technicalLogURL:technicalLog)
         precondition(model.eraseMode == .quick && model.verification == .full)
         model.mode = .multi
         model.source = URL(fileURLWithPath:"/dummy",isDirectory:true)
@@ -362,5 +365,46 @@ final class UserDefaults {
         precondition(model.history.todayDone == 7 && model.history.todayErrors == 1 && model.cached == priorCache)
         print("Eject OK · single and multi · stale replies, double click, refusal, success, history and source")
         print("Auto access OK · read-only · one check per insertion · deferred permission · no automatic writes")
+        model.switchMode(.multi)
+        model.source = URL(fileURLWithPath:"/scan-race")
+        model.toggle(retained)
+        model.verify()
+        precondition(model.busy)
+        model.refresh()
+        precondition(model.scanning)
+        try await wait { !model.busy && !model.scanning }
+        precondition(model.error.isEmpty && model.chosen == [retained])
+        precondition(model.lanes[retained.id]?.receipt == "fake")
+        model.updateCards([])
+        precondition(model.lanes[retained.id] == nil && model.checked.isEmpty)
+        model.updateCards([retained])
+        model.switchMode(.single)
+        model.chooseDestination(retained.id)
+        try await wait { !model.busy && model.readAccess == .pending }
+        precondition(model.primary?.state == "idle" && model.primary?.receipt == "")
+        print("Discovery OK · stale scan and refusal ignored · fresh probe after removal")
+        model.source = URL(fileURLWithPath:"/missing-readback")
+        model.approve(model.selection!)
+        try await wait { !model.busy }
+        precondition(model.primary?.state == "done" && model.primary?.verification == .off)
+        precondition(model.history.todayBytes == beforeEject)
+        print("Completion OK · missing readback receipt cannot add verified bytes")
+        model.switchMode(.multi)
+        try await wait { !model.busy && !model.scanning && !model.refreshing }
+        model.updateCards([])
+        model.source=URL(fileURLWithPath:"/no-card.tar.gz")
+        let sourceHistory=model.history.todayBytes
+        precondition(model.canVerify && model.canVerifySource && !model.canStart)
+        model.verify()
+        precondition(model.reviewingSource && model.running.isEmpty && !model.canStart)
+        try await wait { !model.reviewingSource }
+        precondition(model.sourceReview?.good == true && model.sourceReview?.pct == 100 && model.cached)
+        precondition(model.history.todayBytes == sourceHistory)
+        precondition(!model.log.contains("partition-layout.txt") && model.log.contains(L("A extrair a cópia")))
+        let rawLog=try String(contentsOf:technicalLog,encoding:.utf8)
+        precondition(rawLog.contains("partition-layout.txt"))
+        precondition(!rawLog.contains("Stale extraction filename"))
+        print("Technical log OK · filename retained on disk · visible journal hides routine extraction names")
+        print("Source-only OK · no card selected · decrunch phases · no device receipt or production count")
     }
 }

@@ -34,6 +34,8 @@ class FormatChecks(unittest.TestCase):
         self.cancel=False
         self.corrupt=False
         self.verify_error=False
+        self.busy_count=0
+        self.on_busy=lambda:None
         self.after_sync=lambda:None
         self.mounted_after_partition=True
         self.mount_succeeds=True
@@ -72,6 +74,10 @@ class FormatChecks(unittest.TestCase):
                 return plistlib.dumps(dict(AllDisks=self.devices))
             elif args[1:]==('verifyVolume','disk7s1'):
                 self.assertTrue(self.mounted)
+                if self.busy_count:
+                    self.busy_count-=1
+                    self.on_busy()
+                    raise t._VolumeBusy('exFAT (-69673)')
                 if self.verify_error: raise ValueError('bad exfat')
             else: self.fail(args)
             return b''
@@ -358,7 +364,42 @@ class FormatChecks(unittest.TestCase):
     def test_volume_check_failure(self):
         self.verify_error=True
         self.submit('error')
-        self.assertIn(('verifyVolume','disk7s1'),self.calls)
+        self.assertEqual(self.calls.count(('verifyVolume','disk7s1')),1)
+
+    def test_temporary_busy_rechecks_same_volume_no_second_erase(self):
+        self.busy_count=1
+        self.request.update(eraseMode='quick',verification='full')
+        self.submit('done')
+        self.assertEqual([c[0] for c in self.calls],
+                         ['unmountDisk','partitionDisk','list','verifyVolume','list','verifyVolume','list'])
+        self.assertEqual(self.auth.call_count,1)
+        self.assertEqual(self.device.getvalue(),self.data)
+
+    def test_busy_twice_never_reports_success(self):
+        self.busy_count=2
+        self.submit('error')
+        self.assertEqual(self.calls.count(('verifyVolume','disk7s1')),2)
+        self.assertEqual(sum(c[0]=='partitionDisk' for c in self.calls),1)
+        self.assertIn('-69673',self.events[-1][1]['detail'])
+
+    def test_busy_swap_must_not_verify_replacement(self):
+        self.busy_count=1
+        self.on_busy=lambda:self.volume.update(VolumeUUID='other')
+        self.submit('error')
+        self.assertEqual(self.calls.count(('verifyVolume','disk7s1')),1)
+
+    def test_busy_unmounted_volume_not_forced_or_remounted(self):
+        self.busy_count=1
+        self.on_busy=lambda:setattr(self,'mounted',False)
+        self.submit('error')
+        self.assertEqual(self.calls.count(('verifyVolume','disk7s1')),1)
+        self.assertNotIn(('mount','disk7s1'),self.calls)
+
+    def test_busy_cancel_prevents_second_attempt(self):
+        self.busy_count=1
+        self.on_busy=lambda:self.studio.cancel(self.request['job'],self.cid)
+        self.submit('cancelled')
+        self.assertEqual(self.calls.count(('verifyVolume','disk7s1')),1)
 
     def test_prompt(self):
         for lang,notice in [('pt','Apagar'),('en','Erase'),('fr','Effacer'),('es','Borrar')]:

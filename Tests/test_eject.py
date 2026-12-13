@@ -137,7 +137,7 @@ class ManualEject(unittest.TestCase):
         self.process.assert_not_called()
 
     def test_strict_request_shape(self):
-        for key,values in {'job':['bad','',None,1],'language':['de',False,[]],
+        for key,values in {'job':['bad','',None,1],'language':['zz',False,[]],
                            'cid':['A'*64,'a'*63,'',None,[]],
                            'disk':['disk0','disk7s1','/dev/disk7','disk7; eject','disk01','disk١',None,[]],
                            'approved':['APAGAR'],'items':[[]],'verification':['off'],'force':[True]}.items():

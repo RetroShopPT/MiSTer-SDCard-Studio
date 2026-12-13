@@ -60,7 +60,7 @@ struct BackupPanel: View {
                 Picker(L("Formato do backup"),selection:$model.compressBackup) {
                     Text(L("Comprimido · IMG.GZ")).tag(true)
                     Text(L("Sem compressão · IMG")).tag(false)
-                }.pickerStyle(.segmented).frame(width:330).labelsHidden().disabled(model.busy)
+                }.pickerStyle(.segmented).fixedSize().frame(minWidth:330).labelsHidden().disabled(model.busy)
                 Label(L("Só de leitura"),systemImage:"lock.shield.fill")
                     .font(.callout.weight(.medium)).foregroundStyle(scheme == .dark ? Color.mint : Color(red:0,green:0.44,blue:0.29)).fixedSize()
             }.studioPanel(spacing:12)
@@ -102,7 +102,7 @@ struct SourcePanel: View, Equatable {
         let name: String
         let format: OriginKind
         let verification: VerifyMode
-        let cached, busy, refreshing, downloading: Bool
+        let cached, busy, refreshing, downloading, latestFusion: Bool
         let language: String
     }
     let model: StudioModel
@@ -111,25 +111,54 @@ struct SourcePanel: View, Equatable {
         self.model = model
         key = StateKey(source:model.source,name:model.masterName,format:model.format,
                        verification:model.verification,cached:model.cached,busy:model.busy,
-                       refreshing:model.refreshing,downloading:model.downloading,language:StudioLanguage.code)
+                       refreshing:model.refreshing,downloading:model.downloading,
+                       latestFusion:model.format == .fusion && !model.checkingFusion && model.fusionStatus?.isLatest == true,
+                       language:StudioLanguage.code)
     }
     nonisolated static func ==(lhs:Self,rhs:Self) -> Bool {
         lhs.model === rhs.model && lhs.key == rhs.key
+    }
+    @Environment(\.colorScheme) private var scheme
+    private var latestBadge: some View {
+        HStack(spacing:4) {
+            Image(systemName:"checkmark.circle.fill").accessibilityHidden(true)
+            Text(L("Última versão"))
+        }
+        .font(.system(size:11,weight:.semibold))
+        .foregroundStyle(scheme == .dark ? Color.mint : Color(red:0.01,green:0.42,blue:0.32))
+        .padding(.horizontal,7).padding(.vertical,2)
+        .background(Color.studioMint.opacity(0.12),in:Capsule())
+        .fixedSize()
+        .help("GitHub · Mr. Fusion "+FusionReleaseStatus.approvedTag+" · "+L("Última versão"))
+    }
+    private var sourceTitle: some View {
+        Text(model.format == .fusion ? L("IMAGEM MR. FUSION") : model.format == .image ? L("IMAGEM DE DISCO") : L("CÓPIA DE ORIGEM"))
+            .font(.system(size:10,weight:.semibold)).tracking(1).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+    }
+    private var sourceName: some View {
+        Text(model.masterName).font(.system(size:15,weight:.semibold)).lineLimit(1).truncationMode(.middle)
+            .help(model.source?.path ?? (model.format == .fusion ? model.masterName : L("Pasta, ZIP ou TAR.GZ")))
     }
     var body: some View {
         HStack(spacing:12) {
             Image(systemName:model.format == .fusion ? "cpu.fill" : model.format == .image ? "externaldrive.fill" : model.source?.hasDirectoryPath == true ? "folder.fill" : "doc.zipper")
                 .font(.system(size:23,weight:.medium)).foregroundStyle(Color.accentColor)
                 .frame(width:36)
-            VStack(alignment:.leading,spacing:2) {
-                Text(model.format == .fusion ? L("IMAGEM MR. FUSION") : model.format == .image ? L("IMAGEM DE DISCO") : L("CÓPIA DE ORIGEM")).font(.system(size:10,weight:.semibold)).tracking(1).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
-                Text(model.masterName).font(.system(size:15,weight:.semibold)).lineLimit(1).truncationMode(.middle)
-                    .help(model.source?.path ?? L("Pasta, ZIP ou TAR.GZ"))
+            if key.latestFusion {
+                ViewThatFits(in:.horizontal) {
+                    VStack(alignment:.leading,spacing:2) {
+                        sourceTitle
+                        HStack(spacing:10) { sourceName; latestBadge }
+                    }.fixedSize()
+                    VStack(alignment:.leading,spacing:2) { latestBadge; sourceName.minimumScaleFactor(0.8) }
+                }
+            } else {
+                VStack(alignment:.leading,spacing:2) { sourceTitle; sourceName }
             }
             Spacer()
             Picker(L("Tipo de origem"),selection:Binding(get:{model.format},set:{model.switchFormat($0)})) {
                 ForEach(OriginKind.allCases) { f in Text(f.name).tag(f) }
-            }.labelsHidden().frame(width:162).disabled(model.busy || model.refreshing || model.downloading)
+            }.labelsHidden().frame(minWidth:162,idealWidth:192,maxWidth:217).disabled(model.busy || model.refreshing || model.downloading)
             Label(model.verification == .off ? L("Origem")+" · SHA-256" : model.cached ? L("Origem verificada") : "SHA-256",systemImage:model.cached && model.verification != .off ? "checkmark.shield.fill" : "shield.lefthalf.filled")
                 .foregroundStyle(model.cached ? Color.studioMint : Color.secondary).font(.callout).fixedSize()
             if model.cached {
@@ -147,6 +176,102 @@ struct SourcePanel: View, Equatable {
                 Button(L("Escolher…")) { model.chooseSource() }.disabled(model.busy || model.refreshing)
             }
         }.studioPanel(spacing:12)
+    }
+}
+
+struct SourceReviewPanel: View {
+    @ObservedObject var model: StudioModel
+    let review: SourceReview
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack(spacing:10) {
+                Image(systemName:review.good ? "checkmark.shield.fill" : "doc.zipper")
+                    .foregroundStyle(review.good ? Color.studioMint : Color.accentColor)
+                    .font(.system(size:25,weight:.medium))
+                VStack(alignment:.leading,spacing:3) {
+                    Text(L("Origem")+" · "+L("Sem cartão SD")).font(.headline)
+                    Text(review.source.lastPathComponent).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                if review.active {
+                    Button { model.cancelSourceReview() } label: { Label(L("Cancelar operação"),systemImage:"stop.circle") }
+                        .disabled(review.cancelling)
+                }
+            }
+            HStack {
+                Text(L(review.cancelling && review.active ? "A parar em segurança…" : review.phaseKey)).font(.headline).foregroundStyle(review.state == "error" ? Color.red : Color.primary)
+                Spacer()
+                Text("\(review.pct)%").font(.system(size:21,weight:.semibold,design:.rounded)).monospacedDigit()
+            }
+            SpectrumBlocks(lane:nil,compact:false,review:review).frame(height:40).accessibilityHidden(true)
+            Text(review.displayDetail).font(.callout).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
+        }.studioPanel(spacing:16)
+    }
+}
+
+// The live elapsed readout ticks once per second; ETA changes only when
+// the engine reports a fresh measurement. No simulated countdown.
+private struct LaneTimingRow:View {
+    let lane:Lane
+    let detail:String
+    let compact:Bool
+    let detailHelp:String
+    @Environment(\.colorScheme) private var scheme
+    private var estimateInk:Color {
+        scheme == .dark ? .mint : Color(red:0.00,green:0.43,blue:0.34)
+    }
+    private var description:some View {
+        Text(detail).font(.system(size:12)).monospacedDigit()
+            .foregroundStyle(lane.state=="error" ? Color.red:Color.secondary)
+            .lineLimit(compact ? 1:3).truncationMode(.tail).help(detailHelp)
+            .frame(maxWidth:.infinity,alignment:.leading)
+    }
+    private func tile(_ title:String,_ symbol:String,_ value:String,_ ink:Color)->some View {
+        VStack(alignment:.leading,spacing:3) {
+            Label(title,systemImage:symbol)
+                .font(.system(size:compact ? 9:11,weight:.medium))
+                .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+            Text(value)
+                .font(.system(size:compact ? 14:20,weight:.semibold,design:.monospaced))
+                .monospacedDigit().foregroundStyle(ink).lineLimit(1).fixedSize()
+        }.padding(.horizontal,compact ? 7:11).padding(.vertical,compact ? 5:8)
+         .frame(minWidth:compact ? 87:132,alignment:.leading)
+         .background(ink.opacity(scheme == .dark ? 0.12:0.055),in:RoundedRectangle(cornerRadius:8))
+         .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(ink.opacity(0.14),lineWidth:1))
+         .accessibilityElement(children:.combine)
+    }
+    @ViewBuilder private var elapsedTile:some View {
+        if lane.start != nil {
+            if lane.active && lane.end==nil {
+                TimelineView(.periodic(from:.now,by:1)) { tick in
+                    tile(LaneTimingText.label(LaneTimingText.elapsed),"clock",
+                         lane.elapsedTime(at:tick.date).map(studioTime) ?? "—",.primary)
+                }
+            } else if let elapsed=lane.elapsedTime(at:.now) {
+                tile(LaneTimingText.label(LaneTimingText.elapsed),"clock",studioTime(elapsed),.primary)
+            }
+        }
+    }
+    private var timing:some View {
+        HStack(spacing:7) {
+            elapsedTile
+            if lane.active && !lane.cancelling {
+                tile(LaneTimingText.label(LaneTimingText.phaseLeft),"hourglass",
+                     lane.phaseTimeLeft.map{"≈ "+studioTime($0)} ?? "—",estimateInk)
+            }
+        }.fixedSize(horizontal:true,vertical:false)
+    }
+    var body:some View {
+        if lane.start==nil {
+            description
+        } else if compact {
+            VStack(alignment:.leading,spacing:6) {description;timing}
+        } else {
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:12) {description;Spacer(minLength:0);timing}
+                VStack(alignment:.leading,spacing:8) {description;timing}
+            }
+        }
     }
 }
 
@@ -188,21 +313,21 @@ struct LanePanel: View {
         return lane.phase
     }
     private var smallDetail: String {
-        if lane.state == "idle" { return E(c.detail)+" · "+L("%@ usados").replacingOccurrences(of:"%@",with:c.used) }
+        if lane.state == "idle" { return E(c.detail)+" · "+L("%@ usados").replacingOccurrences(of:"%@",with:c.displayUsed) }
         if lane.cancelling { return L("Mantém o leitor ligado.") }
         if lane.active && lane.speed > 0 {
-            return studioRate(lane.speed) + (lane.eta.map {"  ·  "+L("faltam ≈ %@").replacingOccurrences(of:"%@",with:studioTime($0))} ?? "")
+            return lane.speed.isFinite ? studioRate(lane.speed) : lane.timingDetail
         }
-        return lane.detail
+        return lane.displayDetail
     }
     var body: some View {
         VStack(alignment:.leading,spacing:single ? 15 : 9) {
             HStack(spacing:12) {
-                CardArt(color:accent,capacity:c.capacity,height:single ? 76 : 48)
+                CardArt(color:accent,capacity:c.displayCapacity,height:single ? 76 : 48)
                 VStack(alignment:.leading,spacing:4) {
                     HStack(spacing:8) {
                         Text(c.displayLabel).font(.system(size:single ? 19 : 15,weight:.semibold)).lineLimit(1).truncationMode(.middle)
-                        Text(c.capacity).font(.system(size:single ? 14 : 12,weight:.medium)).foregroundStyle(.secondary).fixedSize()
+                        Text(c.displayCapacity).font(.system(size:single ? 14 : 12,weight:.medium)).foregroundStyle(.secondary).fixedSize()
                     }
                     HStack(spacing:7) {
                         Text(c.disk).font(.system(size:12,weight:.semibold,design:.monospaced)).fixedSize()
@@ -227,19 +352,8 @@ struct LanePanel: View {
                 SpectrumBlocks(lane:lane,compact:!single)
                     .frame(height:single ? 40 : 23).accessibilityHidden(true)
                 if single && (lane.write || (backup && lane.state != "idle")) { OperationStages(model:model,lane:lane).padding(.vertical,4) }
-                HStack(spacing:6) {
-                    Text(single && !lane.detail.isEmpty ? lane.detail : smallDetail)
-                        .lineLimit(single ? 3 : 1).truncationMode(.tail).help(lane.detail)
-                    Spacer(minLength:2)
-                    if let start = lane.start {
-                        if let end = lane.end { Text(studioTime(end.timeIntervalSince(start))).fixedSize() }
-                        else {
-                            TimelineView(.periodic(from:.now,by:1)) { ctx in
-                                Text(studioTime(ctx.date.timeIntervalSince(start))).fixedSize()
-                            }
-                        }
-                    }
-                }.font(.system(size:12)).monospacedDigit().foregroundStyle(lane.state=="error" ? Color.red : Color.secondary)
+                LaneTimingRow(lane:lane,detail:single && !lane.timingDetail.isEmpty ? lane.timingDetail : smallDetail,
+                              compact:!single,detailHelp:lane.displayDetail)
             }
         }.studioPanel(tint:selected && !single && !lane.active && model.selectable(c) ? .studioPink : nil,spacing:single ? 18 : 13)
     }
@@ -330,7 +444,7 @@ struct ReadbackButton<Content: View>: View {
                     .foregroundStyle(item.readbackEnabled ? Color.orange : Color.accentColor)
                 Text(L("Verificação do destino")).font(.headline)
             }
-            Text(item.card.displayLabel+" · "+item.card.capacity+" · "+item.card.disk)
+            Text(item.card.displayLabel+" · "+item.card.displayCapacity+" · "+item.card.disk)
                 .font(.system(.callout,design:.monospaced)).foregroundStyle(.secondary)
                 .lineLimit(2).truncationMode(.middle)
             Text(explanation(item)).fixedSize(horizontal:false,vertical:true)
@@ -445,14 +559,14 @@ struct FullFormatSheet: View {
             Text(L("Esta ação apaga todos os dados e partições deste cartão. É irreversível."))
                 .fixedSize(horizontal:false,vertical:true)
             HStack(spacing:12) {
-                CardArt(color:.studioPink,capacity:target.capacity,height:55)
+                CardArt(color:.studioPink,capacity:target.displayCapacity,height:55)
                 VStack(alignment:.leading,spacing:4) {
                     Text(target.displayLabel).bold().lineLimit(2).truncationMode(.middle).help(target.displayLabel)
                     Text(target.disk+" · "+L(target.reader)).font(.system(size:12,design:.monospaced))
                         .lineLimit(2).truncationMode(.middle).help(L(target.reader))
                 }
                 Spacer(minLength:4)
-                Text(target.capacity).font(.headline).fixedSize()
+                Text(target.displayCapacity).font(.headline).fixedSize()
             }.studioPanel(tint:.red)
             WritePolicySummary(erase:plan.eraseMode,verify:plan.verification,volumeOnly:true)
             Text(L("O macOS vai pedir autorização para criar o volume exFAT MISTER_SD. O cartão fica montado para continuares."))
@@ -480,7 +594,7 @@ struct ApprovalSheet: View {
     @Environment(\.dismiss) private var dismiss
     private func cloneRow(_ card: SDCard, source: Bool) -> some View {
         HStack(spacing:12) {
-            CardArt(color:source ? .mint : .studioPink,capacity:card.capacity,height:52)
+            CardArt(color:source ? .mint : .studioPink,capacity:card.displayCapacity,height:52)
             VStack(alignment:.leading,spacing:3) {
                 Label(L(source ? "Origem · Só de leitura" : "Destino · Todos os dados serão apagados"),
                       systemImage:source ? "lock.shield.fill" : "exclamationmark.triangle.fill")
@@ -490,7 +604,7 @@ struct ApprovalSheet: View {
                     .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             }
             Spacer(minLength:4)
-            Text(card.capacity).font(.headline).fixedSize()
+            Text(card.displayCapacity).font(.headline).fixedSize()
         }.studioPanel(tint:source ? .studioMint : .red,spacing:11)
     }
 
@@ -520,10 +634,10 @@ struct ApprovalSheet: View {
                             Text(card.disk).font(.system(.body,design:.monospaced).bold())
                             VStack(alignment:.leading) {
                                 Text(card.displayLabel).bold().lineLimit(1).truncationMode(.middle).help(card.displayLabel)
-                                Text(L(card.reader)+" · "+L("%@ usados").replacingOccurrences(of:"%@",with:card.used)).foregroundStyle(.secondary).font(.callout).lineLimit(1).truncationMode(.middle)
+                                Text(L(card.reader)+" · "+L("%@ usados").replacingOccurrences(of:"%@",with:card.displayUsed)).foregroundStyle(.secondary).font(.callout).lineLimit(1).truncationMode(.middle)
                             }
                             Spacer()
-                            Text(card.capacity).font(.headline).fixedSize()
+                            Text(card.displayCapacity).font(.headline).fixedSize()
                         }
                         if card.id != plan.cards.last?.id { Divider() }
                     }
@@ -576,9 +690,7 @@ struct ClonePanel: View {
             HStack(spacing:12) {
                 CloneCard(source:true,card:source,options:model.cloneSources,locked:model.busy,
                           result:nil,erase:model.eraseMode,select:model.pickCloneSource)
-                Image(systemName:"arrow.right").font(.system(size:26,weight:.heavy))
-                    .foregroundStyle(LinearGradient(colors:[.cyan,.indigo,.studioPink],startPoint:.leading,endPoint:.trailing))
-                    .frame(width:38).accessibilityHidden(true)
+                TransferArrow()
                 CloneCard(source:false,card:target,options:model.cloneTargets,locked:model.busy || source == nil,
                           result:model.cloneLane,erase:model.eraseMode,select:model.pickCloneTarget)
             }
@@ -609,7 +721,7 @@ private struct CloneCard: View {
         if let c = card { return c.disk+" · "+L(c.reader) }
         return L(source ? "Escolhe o cartão de origem" : "Escolhe o cartão de destino")
     }
-    private func label(_ c: SDCard) -> String { c.displayLabel+" · "+c.capacity+" · "+c.disk }
+    private func label(_ c: SDCard) -> String { c.displayLabel+" · "+c.displayCapacity+" · "+c.disk }
 
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
@@ -620,7 +732,7 @@ private struct CloneCard: View {
                     .font(.system(size:11,weight:.semibold)).foregroundStyle(unchecked ? Color.orange : completed ? Color.studioMint : tint)
             }.lineLimit(1).minimumScaleFactor(0.8)
             HStack(spacing:14) {
-                CardArt(color:source ? .mint : .studioPink,capacity:card?.capacity ?? "SD",height:78)
+                CardArt(color:source ? .mint : .studioPink,capacity:card?.displayCapacity ?? "SD",height:78)
                     .opacity(card == nil ? 0.48 : 1)
                 VStack(alignment:.leading,spacing:6) {
                     Menu {
@@ -639,7 +751,7 @@ private struct CloneCard: View {
                             Text(card?.displayLabel ?? L("Selecionar cartão"))
                                 .font(.system(size:14,weight:.semibold)).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength:4)
-                            if let c = card { Text(c.capacity).fontWeight(.semibold).fixedSize() }
+                            if let c = card { Text(c.displayCapacity).fontWeight(.semibold).fixedSize() }
                         }
                     }.controlSize(.large).disabled(locked || options.isEmpty)
                         .accessibilityLabel(title).help(card.map(label) ?? description)
@@ -668,7 +780,7 @@ private struct CloneProgress: View {
         return L(hasPair ? "Pronto para analisar" : "Liga dois leitores e seleciona os cartões.")
     }
     private var caption: String {
-        if let lane, !lane.detail.isEmpty { return lane.detail }
+        if let lane,!lane.detail.isEmpty {return lane.phaseTimeLeft != nil ? lane.timingDetail : lane.detail}
         return L("A análise verifica os ficheiros, o arranque e o espaço no destino sem apagar dados.")
     }
     private var stage: String { L(lane?.write == true ? "Progresso da clonagem" : "Progresso da análise") }
@@ -692,18 +804,12 @@ private struct CloneProgress: View {
             if let lane, lane.write {
                 OperationStages(model:model,lane:lane)
             }
-            HStack(spacing:8) {
-                Text(caption).lineLimit(2).truncationMode(.middle).help(caption)
-                Spacer()
-                if let start=lane?.start {
-                    if let end=lane?.end { Text(studioTime(end.timeIntervalSince(start))).fixedSize() }
-                    else {
-                        TimelineView(.periodic(from:.now,by:1)) { ctx in
-                            Text(studioTime(ctx.date.timeIntervalSince(start))).fixedSize()
-                        }
-                    }
-                }
-            }.font(.system(size:12)).monospacedDigit().foregroundStyle(.secondary)
+            if let lane {
+                LaneTimingRow(lane:lane,detail:caption,compact:false,detailHelp:lane.detail)
+            } else {
+                Text(caption).font(.system(size:12)).foregroundStyle(.secondary)
+                    .lineLimit(2).truncationMode(.middle)
+            }
         }.studioPanel()
     }
 }
